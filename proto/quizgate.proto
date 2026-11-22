@@ -186,8 +186,14 @@ message EnrollRequest {
   int32 screen_height_px = 15;
   int32 screen_density_dpi = 16;
   int64 total_mem_mb = 17;
-  // 18 号留空：has_gms 的判据（com.android.vending 存在性 vs GoogleApiAvailability）
-  // 在国产 ROM 上语义不同，口径定了再进协议，别占着号给一个没定义过的承诺。
+  // 这台设备当前装的那枚 APK 的签名证书 SHA-256（小写十六进制，公开信息，不是密钥）。
+  // 服务端拿它和发行名单比：更新链在端上比"下载来的包 vs 已装的包"是相对校验，
+  // 第一次装进去的就是改版时两边都是攻击者的钥匙，一路放行；名单是第三个参照物。
+  // 只有 platform=android 参与判定，iOS/鸿蒙 这套身份体系不同，留空即视为不适用。
+  // 读不到自己的签名时报字面量 unreadable（不是留空）：留空留给"这版客户端还不知道要报"。
+  // has_gms 那格口径仍未定（com.android.vending 存在性 vs GoogleApiAvailability 在国产 ROM 语义不同），
+  // 等定了占 19 号往后的下一个空位。
+  string signer_cert_sha256 = 18;
 }
 
 message EnrollReply {
@@ -311,6 +317,23 @@ message HeartbeatRequest {
   string game_state = 7;
   string game_cycle_id = 8;
   PlayState play_state = 9;
+  // 进程停摆读数：设备自己按本地日期归零的当日累计，不是增量。
+  //
+  // 为什么端上要自己算：厂商（HyperOS/MIUI 的 Greezer）是绕过框架直接写 cgroup 冻进程的，
+  // framework 那边读到的是 isFrozen=false cached=false，服务端从心跳空洞反推也只能知道
+  // "没收到"，分不清"被冻"和"没网"和"已卸载"。唯一知道自己没跑起来的，是那个本该每两秒
+  // 醒一次的循环本身。报读数而不是增量，是为了多扛得住一次丢心跳。
+  int64 suspended_ms_today = 10;
+  int32 suspension_count_today = 11;
+  // 这份读数属于设备本地的哪一天（yyyy-MM-dd）。服务端不替它换算日期：CVM 的此刻和孩子
+  // 手腕上的此刻可以差一个时区，一换算就会把一段真实停摆判成"过期"而静默藏掉。
+  string suspension_day = 12;
+  // 同 EnrollRequest 第 18 号：这枚包自己的签名证书指纹。
+  // 走心跳是因为登记只跑一次——应用升级不会重新 enroll，台账要答"这台现在装的什么签名"
+  // 就得靠唯一那条稳定往返的通道刷新，和 device_bound/avatar_id 同一个理由。
+  // 心跳这一侧只标记不阻断：闸门在孩子手机上停掉，损失的是保护本身，
+  // 而"换了签名"这件事系统本来就拦着（不同钥匙覆盖安装装不上），真出现就是台账里那一行。
+  string signer_cert_sha256 = 13;
 }
 
 message HeartbeatReply {
@@ -483,6 +506,15 @@ message ChildSummary {
   // 当天 0 点（家长时区）起算的累计玩机时长，来自 usage_event 的 played_ms 聚合。
   // 0 有两种读法（真没玩 / 用量还没上报），家长眼里都是"还没玩"，界面不必区分。
   int64 today_played_ms = 18;
+  // ── 闸门停摆读数（来自设备自己那枚"本该每两秒醒一次"的探针）──────
+  // 为什么概览页要带它：厂商省电策略把进程冻住时，accessibility_state 仍是 1（连着）、
+  // offline 仍是 false（心跳照打），家长看到的是一条"闸门在工作"的绿线，
+  // 而孩子那段时间其实一秒都没被拦。这两格必须并排才说得清。
+  int64 suspended_ms_today = 19;
+  int32 suspension_count_today = 20;
+  // 这份读数是设备本地哪一天的。空串＝这台还没报过。
+  // 服务端不换算成"今天/不是今天"：CVM 的时区和孩子手机上那个可以不一样。
+  string suspension_day = 21;
 }
 
 message LoginReply {
@@ -600,6 +632,13 @@ message ChildDevice {
   int64 last_heartbeat_ms = 3;
   // 失联是服务端反推的，口径和告警那一栏完全一致：只说明"多久没出现"，不说它被卸载了。
   bool offline = 4;
+  // 闸门在这台机器上今天有多少时间根本没在跑（设备自己按 suspension_day 归零的当日读数）。
+  // 这一格必须让家长看见：厂商省电策略把进程冻住时，孩子那段时间是免费玩的，
+  // 而"设备在线、无障碍也连着"两条都不报错——只看那两条会把停摆读成"闸门在工作"。
+  int64 suspended_ms_today = 5;
+  int32 suspension_count_today = 6;
+  // 读数属于哪一天（设备本地日期 yyyy-MM-dd）。空串＝这台还没报过。
+  string suspension_day = 7;
 }
 
 message ListChildDevicesReply {
@@ -857,6 +896,17 @@ message ListAccountsReply {
 message ListDevicesRequest {
 }
 
+// 签名判定四态，别压成三格："这台是旧客户端从没报过"和"这台报了但不是官方钥匙"
+// 在排障时是两个完全不同的故事，混起来就会把发布事故读成入侵，或把入侵读成旧版本。
+enum SignerTrust {
+  SIGNER_TRUST_UNKNOWN = 0;
+  SIGNER_TRUST_OFFICIAL = 1;
+  SIGNER_TRUST_FOREIGN = 2;
+  // 新客户端读自己签名失败时上报的字面量（见客户端 SELF_READ_FAILED）。和"没报过"分开记，
+  // 是为了上线那一版能一眼看出"是某台 ROM 读不到"还是"闸门配错了"，而不是静默混进未上报。
+  SIGNER_TRUST_UNREADABLE = 3;
+}
+
 message AdminDeviceSummary {
   int64 device_id = 1;
   string install_id = 2;
@@ -881,6 +931,16 @@ message AdminDeviceSummary {
   string parent_name = 19;
   int64 last_heartbeat_ms = 20;
   LogUploadMode log_upload_mode = 21;
+  // 闸门停摆读数（同 ChildSummary 那三格）。台账带原始行而不是带聚合：
+  // 按 ROM 排行这一步交给看的那一侧分组，服务端就不为一张临时榜多开一个接口和一套测试。
+  int64 suspended_ms_today = 22;
+  int32 suspension_count_today = 23;
+  string suspension_day = 24;
+  // 这枚包自己的签名证书指纹（原样存，不加工）。旧客户端从没报过 ⇒ 空串。
+  string signer_cert_sha256 = 25;
+  // 判定跟着名单现算，不跟着存的那份走：名单加进一枚新钥匙，台账里那些行当场就该重新归类，
+  // 而不是等下一次心跳才被重写。
+  SignerTrust signer_trust = 26;
 }
 
 enum LogUploadMode {
@@ -948,6 +1008,70 @@ message SaveDevlogRetentionReply {
   int32 hours = 1;
 }
 
+// ── 客户端签名闸门（管理员可配）────────────────────────────
+// 名单和开关都放后台而不是烤进 jar：把闸门从"标记"翻成"拒绝"这一步一旦误判，
+// 唯一能救的动作必须是管理员手边那个按钮，而不是重新发版重启后端。
+// 后面四格计数是随手带出的预览：翻开关之前先看清现在各有几台，别靠感觉。
+
+message ClientSignerPolicy {
+  // 逗号分隔的小写 64 位十六进制证书指纹。换钥匙时新旧两枚都留着，老包才不会当场变 FOREIGN。
+  // 空名单 = 闸门整个关掉（只记台账不判定），这是误判时手边的紧急出口。
+  string allowlist = 1;
+  // false = 只记台账；true = 报了非官方签名的安卓客户端，登记时拒发令牌。
+  // 只拒"报了且不对"的那一格：读不到、旧客户端没报过，都不拒——闸门在孩子手机上停下来
+  // 损失的是保护本身，而全量误判的形状我们在 0.6 那次更新地址为空时已经赔过一回。
+  bool block_foreign = 2;
+  int64 official_devices = 3;
+  // 打开上面那个开关就正好是"会被挡下的台数"：FOREIGN 是唯一会被拒的一档，
+  // 所以不再单独给一个 blocked_now——两个恒等的数字只会让人去猜它俩什么时候会分叉。
+  int64 foreign_devices = 4;
+  int64 unreported_devices = 5;
+  int64 unreadable_devices = 6;
+}
+
+message GetClientSignerPolicyRequest {
+}
+
+message GetClientSignerPolicyReply {
+  ClientSignerPolicy policy = 1;
+}
+
+message SaveClientSignerPolicyRequest {
+  string allowlist = 1;
+  bool block_foreign = 2;
+}
+
+message SaveClientSignerPolicyReply {
+  ClientSignerPolicy policy = 1;
+}
+
+// 注册页能不能自己取码，这一档留在管理端而不是写进发版配置：
+// 放开它等于把"谁能建号"那道闸交出去一次，出事时手边必须有一枚按得下去的按钮，
+// 而不是重新打一版 jar。
+message RegistrationMode {
+  // true＝注册页能自己拿到一枚码；false＝只有管理员或家长发过的码才进得来。
+  bool self_serve = 1;
+  // 到今天为止有多少账号是拿自助码建出来的：按这枚闸之前先看清它放过多少人。
+  int64 self_served_accounts = 2;
+  // 池子里还挂着几枚没被用掉的自助码。到顶就不发新的，这一格解释的是"取不到码"。
+  int64 unused_self_codes = 3;
+}
+
+message GetRegistrationModeRequest {
+}
+
+message GetRegistrationModeReply {
+  RegistrationMode mode = 1;
+}
+
+message SaveRegistrationModeRequest {
+  bool self_serve = 1;
+}
+
+message SaveRegistrationModeReply {
+  RegistrationMode mode = 1;
+}
+
 // ── 账号生命周期 ─────────────────────────────────────────
 
 // 自助注册：注册码是唯一那道闸，服务端永远只产出 PARENT 角色，
@@ -965,6 +1089,18 @@ message RegisterRequest {
 // 注册成功直接发令牌：省一次口令往返，也避免"注册完了还得再登一次"这种半成品流程。
 message RegisterReply {
   string parent_token = 1;
+}
+
+// 注册页进来先取一枚码：访客手上本来就没有码，"先找管理员要一枚"是这条流程里最劝人的一步。
+// 取到的码走的就是原来那一条注册路径——一次一用、用掉作废，注册那一段没有新增语义。
+message RegisterCodeRequest {
+}
+
+message RegisterCodeReply {
+  // 空串＝这一趟没拿到码：管理员关掉了自助取码，或者池子里未用的码已经到顶。
+  string code = 1;
+  // true＝界面退回"手工填一枚别人给过的码"。有这一格，空串才不会被读成"我是不是填错了"。
+  bool invite_required = 2;
 }
 
 message ChangePasswordRequest {
@@ -1373,6 +1509,54 @@ message ListInvitesReply {
   repeated InviteSummary invites = 1;
 }
 
+// ── 邀请台账（管理员）────────────────────────────────────
+// 上面那张「注册码台账」是一码一行，回答的是"这枚码是谁发的、谁用掉的"；
+// 这一张是账号一行，回答的是"这位家长邀请进来几个人、现在手里有多少分、具体请了谁"。
+//
+// 平台注册页自取的那批码（签发人是平台，不是任何账号）在这里整批排除：
+// 它既不构成任何人的邀请，也不该在"谁邀请了几人"里占一行。
+// 账号量级很小（生产只有几位家长），所以一次把全部行端出来，不分公司、不分页。
+
+message AdminInviteLedgerRequest {
+}
+
+// 一个被邀请进来的账号。account_id 一定非空：台账只列真注册成功的，没用掉的码不生成这一行。
+message AdminInvitedAccount {
+  string account_id = 1;
+  string username = 2;
+  string display_name = 3;
+  // 这个账号注册成功的时刻。它取的是发码人那一笔邀请积分的落账时刻——那一笔正是注册成功那一刻盖的章。
+  // 0 表示对不到那笔流水：发码人是管理员账号（管理员发的码不记积分）或该账号已注销时就是这样，
+  // 界面按"未记录"说，不能替它编一个时刻。
+  int64 registered_at_ms = 4;
+  // 这个人用的是哪一枚码。
+  string code = 5;
+  // 那一枚码发出来的时刻，和上面那个注册时刻是两件事：分享出去到真被用掉可以隔很久。
+  int64 code_created_at_ms = 6;
+}
+
+// 台账的一行＝一个账号。数字都是现算的，库里没有一个要跟着同步更新的总账列。
+message AdminInviteLedgerRow {
+  string account_id = 1;
+  string username = 2;
+  string display_name = 3;
+  // PARENT / ADMIN。管理员发的码是平台自己的门路，也照实列出来，但积分那一格会是 0。
+  string role = 4;
+  // 邀请成功的人数：只算真被人用掉注册成功的码，和下面 invited_accounts 的行数永远相等。
+  int32 invited_count = 5;
+  // 这个账号一共发出去几枚码（含还没人用的）。和上一格并排才解释得清"发了五枚怎么只算两个人"。
+  int32 issued_codes = 6;
+  // 现在有多少分＝那本流水的 sum，和 get-profile、list-my-invites 回的是同一个数。
+  int32 points = 7;
+  // 累计挣到多少＝流水里正数的和。只有出现过扣分才会有差别，两个数一样时读作"没被扣过"。
+  int32 earned_points = 8;
+  repeated AdminInvitedAccount invited_accounts = 9;
+}
+
+message AdminInviteLedgerReply {
+  repeated AdminInviteLedgerRow rows = 1;
+}
+
 // 找回密码走这条路：没有邮件/短信通道，所以由管理员重置，家长不自助找回。
 message ResetPasswordRequest {
   string account_id = 1;
@@ -1457,4 +1641,53 @@ message MarkFeedbackReply {
   string feedback_id = 1;
   bool handled = 2;
   string message = 3;
+}
+
+// Optional Android telemetry. Signals describe QuizGate's own process and storage.
+enum EnvProbeSignal {
+  ENV_PROBE_SIGNAL_UNKNOWN = 0;
+  ENV_PROBE_SIGNAL_NOT_OBSERVED = 1;
+  ENV_PROBE_SIGNAL_OBSERVED = 2;
+}
+
+enum EnvProbeVerdict {
+  ENV_PROBE_VERDICT_UNKNOWN = 0;
+  ENV_PROBE_VERDICT_NO_INDICATION = 1;
+  ENV_PROBE_VERDICT_MANAGED_PROFILE = 2;
+  ENV_PROBE_VERDICT_SUSPECT = 3;
+  ENV_PROBE_VERDICT_NON_SYSTEM_USER = 4;
+}
+
+message EnvProbeReportRequest {
+  int64 sequence = 1;
+  int64 observed_at_ms = 2;
+  EnvProbeSignal managed_profile = 3;
+  EnvProbeSignal non_system_user = 4;
+  EnvProbeSignal app_storage_mismatch = 5;
+}
+
+message EnvProbeReportReply {
+  // Also true when this sample has already been superseded or stored.
+  bool accepted = 1;
+}
+
+message ListEnvProbeRequest {
+  int32 limit = 1;
+}
+
+message EnvProbeItem {
+  string device_id = 1;
+  string device_model = 2;
+  string rom_display = 3;
+  int64 sequence = 4;
+  int64 observed_at_ms = 5;
+  int64 reported_at_ms = 6;
+  EnvProbeSignal managed_profile = 7;
+  EnvProbeSignal non_system_user = 8;
+  EnvProbeSignal app_storage_mismatch = 9;
+  EnvProbeVerdict verdict = 10;
+}
+
+message ListEnvProbeReply {
+  repeated EnvProbeItem reports = 1;
 }
