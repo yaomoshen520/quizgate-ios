@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
-<head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-WKFIDwYqP2qekIs0PuGcnY7XwjDDsmc3UTeY+abuwfo=' 'sha256-zSGTrENQC+A6ejW49rO5TV8kwi3J8I2wgxB+yjHs7eA=' 'sha256-iX3iIIq9R1UEydHrsslUgq9UbhVX+ZKbekB1CVa+nU4=' 'sha256-DvJFB5YmNr8YrLQKKanEl3m/2pyN9Dsb3CTlbRRsvl0=' 'sha256-yDLhZwlGsw2acoDAcqv2xgvLjDJo1yL1s14lf0sGHuI=' 'sha256-JyzsgPNWIt3eijjq0Pnjpza1IOtFLri6CvBhaqH79uw=' 'sha256-VmhTYd5cw+vNbzI5jpvDtIpW0x9Z80Tj4GyTpOycBUk='; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'"><script>window.QG_CHILD={pet:1,fit:'room'}</script>
+<head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-WKFIDwYqP2qekIs0PuGcnY7XwjDDsmc3UTeY+abuwfo=' 'sha256-zSGTrENQC+A6ejW49rO5TV8kwi3J8I2wgxB+yjHs7eA=' 'sha256-afA8mcB7XimKvi1GEzjKZn31NM6fEtb69HwxxY7VaKI=' 'sha256-lxFUi9nHOvB7RXobw4aE57qLWEjxrwfJGjvceYFz0ps=' 'sha256-IZu/rO7LTwmcfIR0dvaydsTn9cDpxXq9M6Ytq5HxYDw=' 'sha256-qPhsg16EGRjiPqX191O6B4zaC4ylVG7/CQnOcJXUhJo=' 'sha256-I/Kno1NehqZnQKZvYso4aEd7xcaUf8fQxbb5z7iGGRk='; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'"><script>window.QG_CHILD={pet:1,fit:'room'}</script>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <meta name="quizgate-mode" content="preview">
 <meta charset="UTF-8" />
@@ -316,6 +316,18 @@
         return /swiftshader|llvmpipe|software|mesa offscreen|basic render driver|android emulator/i
             .test([].concat(names || []).join(' '));
     }
+    /**
+     * 采样倍率是一条规则两个调用点（建渲染器、窗口变化）共用的，写在这里免得两处各自漂移。
+     * 分档看的是画布有多大，不是"是不是内嵌"：满屏那一档省的是填充率，1.5 与 3 肉眼分不出；
+     * 桌面陪伴那一格反过来——96dp 的窗口按 1.5 只画 144px，再被系统拉到 288px，整机看就是糊的。
+     * 画布越小越要贴设备原生倍率，而 288×288 的三倍采样连满屏 1.5 倍那档的零头都不到。
+     */
+    function sampleRatio(w, h, soft) {
+        if (soft)
+            return 1;
+        var dpr = global.devicePixelRatio || 1;
+        return Math.min(dpr, w <= 820 || h <= 480 ? 3 : 2);
+    }
     function decode(text) {
         if (typeof text !== 'string' || text.length > 2048)
             throw new Error('Invalid saved pet');
@@ -325,19 +337,42 @@
             throw new Error('Unsupported saved pet');
         return normalize(value.pet);
     }
-    global.PetConfig = { roomScene: roomScene, accessories: accessories, outfit: outfit, pets: pets, mainColors: main, bellyColors: belly, slots: slots, base: base, normalize: normalize, palette: palette, recolor: recolor, swap: swap, grade: grade, encode: encode, decode: decode, speciesForId: speciesForId, softwareRenderer: softwareRenderer };
+    global.PetConfig = { roomScene: roomScene, accessories: accessories, outfit: outfit, pets: pets, mainColors: main, bellyColors: belly, slots: slots, base: base, normalize: normalize, palette: palette, recolor: recolor, swap: swap, grade: grade, encode: encode, decode: decode, speciesForId: speciesForId, softwareRenderer: softwareRenderer, sampleRatio: sampleRatio };
 })(typeof window !== 'undefined' ? window : globalThis);
 
 </script>
 <script>
 (function (global) {
     'use strict';
-    var durations = { idle: 0, wave: 2, jump: 1.5, dance: 3, spin: 2 };
+    var durations = { idle: 0, wave: 2, jump: 1.5, dance: 3, spin: 2, sleep: 0, cover: 0 };
+    /**
+     * 待机不是静止：每 24 秒演一个小动作，比一直原地呼吸更像"活的"。
+     * 用可见时间做确定性分段而不是随机数——同一条时间轴每次演的一样，
+     * 台架和真机对得上，也不会让孩子在同一秒看到两种结果。
+     */
+    function idleAct(t, p) {
+        var act = t % 24;
+        if (act < 2.6) {
+            p.rz = Math.sin(act / 2.6 * Math.PI) * .18;
+            p.hr = -Math.sin(act / 2.6 * Math.PI) * .3;
+        } else if (act < 6.2) {
+            var look = (act - 2.6) / 3.6;
+            p.ry = Math.sin(look * Math.PI * 2) * .34;
+            p.hl = .12 + Math.sin(look * Math.PI * 2) * .18;
+            p.hr = -.12 - Math.sin(look * Math.PI * 2) * .18;
+        } else if (act > 8 && act < 9.6) {
+            var slow = (act - 8) / 1.6;
+            p.eye = Math.max(.08, Math.abs(slow - .5) * 2);
+        }
+        return p;
+    }
     function pose(kind, time, visibleTime) {
         var p = { y: Math.sin(visibleTime * 2) * .03, ry: 0, rz: 0, hl: Math.sin(visibleTime * 2) * .1, hr: -Math.sin(visibleTime * 2) * .1, foot: .18, eye: 1, breath: 1 + Math.sin(visibleTime * 2) * .02 };
         var blink = visibleTime % 3.8;
         if (blink > 3.55 && blink < 3.71)
             p.eye = Math.max(.08, Math.abs(blink - 3.63) / .08);
+        if (kind === 'idle')
+            idleAct(visibleTime, p);
         if (kind === 'wave')
             p.hr = 2.2 + Math.sin(time * 8) * .5;
         if (kind === 'jump') {
@@ -358,6 +393,26 @@
             p.ry = time * Math.PI;
             p.hl = 1.2;
             p.hr = -1.2;
+        }
+        // 挂机睡：身体沉一点、头歪着、眼睛闭到底，呼吸从 2 秒一次放慢到约 5.7 秒一次。
+        if (kind === 'sleep') {
+            var slow = Math.sin(time * 1.1);
+            p.y = -.05;
+            p.rz = .14;
+            p.eye = .07;
+            p.breath = 1 + slow * .045;
+            p.hl = .26 + slow * .05;
+            p.hr = -.26 - slow * .05;
+            p.foot = .06;
+        }
+        // 输密码时捂眼，每 4 秒偷偷睁开一只手——这是给孩子看的玩笑，不是真偷看：
+        // 这一格从头到尾没有任何文本读数，闭眼只是形象状态。
+        if (kind === 'cover') {
+            var peek = time % 4 > 3.1 ? 1 : 0;
+            p.hl = 1.95;
+            p.hr = -1.95 + peek * 1.1;
+            p.eye = peek ? .55 : .07;
+            p.rz = -.06;
         }
         return p;
     }
@@ -477,6 +532,9 @@
             mat(pencil ? 0xffc34a : 0xab805d, .6));
         stick.position.set(.14, .12, .21);
         stick.rotation.z = -.18;
+        // 打上标记：小画框里道具要收窄，而这一层归素材建，收窄归宿主（PetApp）做，
+        // 没有这枚标记宿主就只能靠几何形状去猜哪根是道具。
+        stick.userData.handItem = true;
         hand.add(stick);
         let top;
         if (item === 'flag') {
@@ -799,8 +857,27 @@
             // 首页那一格常驻，100ms 一拍等于一直 10 帧/秒；呼吸周期三秒多，六帧/秒肉眼看不出跳，
             // 但一直亮着的那一屏少掉四成重绘。试衣间是点开才看的，维持 100ms。
             var IDLE_BEAT_MS = roomMode ? 100 : 160;
-            // 小画框向上留出头饰和短跳的空间，不缩小待机萌宠。
-            var CHILD_RADIUS = 5.6, CHILD_TARGET_Y = 1.1;
+            /**
+             * 小画框的机位。待机时萌宠占到画框半边 96%（实测 0.478/0.5），等于没有余量：
+             * 头饰、挥手抬起来的手臂、手里的旗子/铅笔/气球，任何一个都直接顶出边界，
+             * 跳跃摆臂时道具最远冲到 1.096——孩子攒分换的装扮就截掉了一截。
+             * 这里退到 7.0：道具全部收进 0.466 以内（留 3% 边距），身体只小了一档，
+             * 而那一格本来也要留白给悬浮窗的圆角。
+             */
+            var CHILD_RADIUS = 7.0, CHILD_TARGET_Y = 1.1;
+            /**
+             * 小画框里道具要收窄：96dp 一格实测摆臂加道具能把气球甩到 1.236（越出右边界 24% 宽）。
+             * 收窄的只有道具和摆臂幅度，身体与头饰一点没动——那一格要看的是这只宠物，不是它手里的道具。
+             */
+            var CELL_ITEM_FIT = .66, CELL_SWING_FIT = .55;
+            /**
+             * 摆臂收窄只给"蹦跳类"：那几下的手臂幅度是为了甩出道具才越界的。
+             * 睡觉和捂眼的手臂本身就是内容（捂到脸上才算捂眼），再乘 .55 就成了"手举在胸口发呆"。
+             */
+            var BOUNCY_ACTIONS = { wave: 1, jump: 1, dance: 1, spin: 1 };
+            /** 宿主能点给形象的动作名，和 PetStage.playCall 传下来的字符串一一对应。 */
+            var PLAYABLE = ['wave', 'jump', 'dance', 'spin', 'sleep', 'cover', 'idle'];
+            var PERSISTENT = { sleep: 1, cover: 1 };
             var $ = function (id) { return document.getElementById(id); };
             var storageKey = 'quizgate.pet-demo.v1';
             var previewOnly = childMode || !!document.querySelector('meta[name="quizgate-mode"][content="preview"]');
@@ -840,11 +917,13 @@
             function render() { if (!dead && !contextLost) {
                 renderer.render(scene, camera); renderedFrames++;
             } }
+            function fitHandItems() { var scale = cellMode ? CELL_ITEM_FIT : 1; model.root.traverse(function (o) { if (o.userData && o.userData.handItem)
+                o.scale.setScalar(scale); }); }
             function rebuild() { if (model) {
                 scene.remove(model.root);
                 global.PetModels.dispose(model.root);
-            } model = global.PetModels.build(state); scene.add(model.root); applyPose(reduced.matches ? global.PetMotion.pose('idle', 0, 0) : motion.step(0)); render(); }
-            function applyPose(p) { var r = model.rig; r.body.scale.set(p.breath, 1.05 / p.breath, .95); r.root.position.y = p.y * (cellMode && motion.kind === 'jump' ? .3 : 1); r.root.rotation.set(0, p.ry, p.rz); r.handL.rotation.z = p.hl; r.handR.rotation.z = p.hr; r.footL.position.y = p.foot; r.footR.position.y = p.foot; r.eyeL.scale.y = p.eye; r.eyeR.scale.y = p.eye; }
+            } model = global.PetModels.build(state); scene.add(model.root); fitHandItems(); applyPose(reduced.matches ? global.PetMotion.pose('idle', 0, 0) : motion.step(0)); render(); }
+            function applyPose(p) { var r = model.rig, swing = cellMode && BOUNCY_ACTIONS[motion.kind] ? CELL_SWING_FIT : 1; r.body.scale.set(p.breath, 1.05 / p.breath, .95); r.root.position.y = p.y * (cellMode && motion.kind === 'jump' ? .3 : 1); r.root.rotation.set(0, p.ry, p.rz); r.handL.rotation.z = p.hl * swing; r.handR.rotation.z = p.hr * swing; r.footL.position.y = p.foot; r.footR.position.y = p.foot; r.eyeL.scale.y = p.eye; r.eyeR.scale.y = p.eye; }
             function syncMotion() { if (lastMotionKind === motion.kind)
                 return; lastMotionKind = motion.kind; document.querySelectorAll('[data-anim]').forEach(function (button) { var selected = button.dataset.anim === motion.kind; button.classList.toggle('on', selected); button.setAttribute('aria-pressed', String(selected)); }); }
             function cancel() { if (frameID)
@@ -863,6 +942,7 @@
                     applyPose(motion.step(dt));
                     stars.rotation.y += dt * .02;
                     syncMotion();
+                    sleepFx(dt, now);
                 }
                 render();
                 if (childMode && motion.kind === 'idle') resume();
@@ -1001,7 +1081,7 @@
                     first.focus();
                 }
             } });
-            function resize() { var mobile = (innerWidth <= 820 || innerHeight <= 480); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, softGL ? 1 : mobile ? 1.5 : 2)); renderer.setSize(innerWidth, innerHeight); renderer.shadowMap.enabled = !mobile && !softGL; controls.target.set(0, cellMode ? CHILD_TARGET_Y : (roomMode ? config.roomScene.targetY : (mobile ? .8 : 1.1)), 0); controls.tRadius = cellMode ? CHILD_RADIUS : (roomMode ? config.roomScene.radius * Math.max(1, .8 / camera.aspect) : (mobile ? (innerHeight <= 480 ? 8 : 9.5) : 8)); controls.radius = controls.tRadius; controls.update(0); if (!mobile) {
+            function resize() { var mobile = (innerWidth <= 820 || innerHeight <= 480); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setPixelRatio(global.PetConfig.sampleRatio(innerWidth, innerHeight, softGL)); renderer.setSize(innerWidth, innerHeight); renderer.shadowMap.enabled = !mobile && !softGL; controls.target.set(0, cellMode ? CHILD_TARGET_Y : (roomMode ? config.roomScene.targetY : (mobile ? .8 : 1.1)), 0); controls.tRadius = cellMode ? CHILD_RADIUS : (roomMode ? config.roomScene.radius * Math.max(1, .8 / camera.aspect) : (mobile ? (innerHeight <= 480 ? 8 : 9.5) : 8)); controls.radius = controls.tRadius; controls.update(0); if (!mobile) {
                 panel.classList.remove('open');
                 scrim.classList.remove('on');
                 panel.removeAttribute('aria-modal');
@@ -1053,14 +1133,165 @@
                 changed();
                 return true;
             };
+            /**
+             * 音效全部是振荡器现算的：不引素材、不引许可、包体一个字节都不涨。
+             * 只有宿主显式 setAudio(true) 才建 AudioContext——首页和试衣间那两只从来不出声，
+             * 出声的权限归宿主（桌面陪伴：开关 + 系统响铃模式 + 答题期间静音）。
+             * 音量刻意压得很低（峰值 .08 以下）：这一格是陪伴，不是提示音，不能盖过孩子正在放的东西。
+             */
+            var sound = { ctx: null, on: false };
+            function audioContext() {
+                if (!sound.on) return null;
+                if (sound.ctx) return sound.ctx;
+                var AC = global.AudioContext || global.webkitAudioContext;
+                if (!AC) return null;
+                try { sound.ctx = new AC(); } catch (error) { sound.ctx = null; }
+                return sound.ctx;
+            }
+            function tone(f0, f1, dur, peak, type, delay) {
+                var ctx = audioContext();
+                if (!ctx) return;
+                if (ctx.state === 'suspended' && ctx.resume) ctx.resume();
+                var at = ctx.currentTime + (delay || 0);
+                var osc = ctx.createOscillator(), gain = ctx.createGain();
+                osc.type = type || 'sine';
+                osc.frequency.setValueAtTime(f0, at);
+                osc.frequency.exponentialRampToValueAtTime(Math.max(40, f1), at + dur);
+                gain.gain.setValueAtTime(.0001, at);
+                gain.gain.exponentialRampToValueAtTime(peak, at + Math.min(.014, dur / 3));
+                gain.gain.exponentialRampToValueAtTime(.0001, at + dur);
+                osc.connect(gain); gain.connect(ctx.destination);
+                osc.start(at); osc.stop(at + dur + .02);
+            }
+            function sfx(kind, from) {
+                if (!sound.on) return;
+                if (kind === 'jump') tone(520, 880, .12, .07, 'sine');
+                else if (kind === 'wave') { tone(880, 1180, .07, .05, 'triangle'); tone(880, 1180, .07, .05, 'triangle', .11); }
+                else if (kind === 'dance') { tone(660, 660, .08, .05, 'triangle'); tone(830, 830, .08, .05, 'triangle', .1); tone(990, 990, .1, .055, 'triangle', .2); }
+                else if (kind === 'spin') tone(300, 720, .34, .045, 'sine');
+                else if (kind === 'sleep') tone(430, 190, .66, .05, 'sine');
+                else if (kind === 'idle' && from === 'sleep') tone(660, 990, .14, .055, 'sine');
+            }
+            /**
+             * 睡着时从头顶飘 Z。
+             * 为什么画在 canvas 里而不是一层 DOM：真机实测那扇非焦点悬浮窗只合成 WebGL 画面，
+             * DOM 层加了五次都不上一个像素（台架里浏览器会画，所以台架证不了这件事）。
+             * 贴图精灵走的是宠物本体同一条路，能画出本体就一定画得出 Z。
+             * 节奏照 KuroCat 实测过的数：一枚活 2.4 秒、每 1.35 秒补一枚、0.72→1.27 倍、
+             * 前 16% 淡入后 25% 淡出、左右摆一下。进睡和叫醒两条时间常数（进 1.5 / 出 6.5）：
+             * 犯困是慢慢来的，醒是一下就醒。
+             */
+            var Z_LIFE_MS = 2400, Z_EVERY_MS = 1350, Z_MAX = 4, Z_SIZE = .34;
+            var zzz = { blend: 0, nextAt: 0, texture: null, pool: [], live: [] };
+            function zTexture() {
+                if (zzz.texture) return zzz.texture;
+                var canvas = document.createElement('canvas');
+                canvas.width = canvas.height = 128;
+                var g = canvas.getContext('2d');
+                g.clearRect(0, 0, 128, 128);
+                g.font = '800 84px "Comic Sans MS","Segoe UI",system-ui,sans-serif';
+                g.textAlign = 'center';
+                g.textBaseline = 'middle';
+                g.lineJoin = 'round';
+                g.lineWidth = 14;
+                g.strokeStyle = '#241d33';
+                g.strokeText('Z', 64, 70);
+                g.fillStyle = '#fbfaf3';
+                g.fillText('Z', 64, 70);
+                zzz.texture = new THREE.CanvasTexture(canvas);
+                zzz.texture.needsUpdate = true;
+                return zzz.texture;
+            }
+            function zSprite() {
+                for (var i = 0; i < zzz.pool.length; i++) if (!zzz.pool[i].visible) return zzz.pool[i];
+                if (zzz.pool.length >= Z_MAX) return null;
+                var sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+                    map: zTexture(), transparent: true, depthTest: false, depthWrite: false,
+                }));
+                sprite.visible = false;
+                scene.add(sprite);
+                zzz.pool.push(sprite);
+                return sprite;
+            }
+            /** 头顶的世界坐标：不同只的脑袋高低大小都不一样，写死坐标会飘歪。 */
+            function headPoint() {
+                var box = new THREE.Box3().setFromObject(model.root);
+                return new THREE.Vector3((box.min.x + box.max.x) / 2, box.max.y, (box.min.z + box.max.z) / 2);
+            }
+            function spawnZ(now) {
+                var sprite = zSprite();
+                if (!sprite) return;
+                var at = headPoint();
+                sprite.position.set(at.x + .3, at.y + .05, at.z + .5);
+                sprite.visible = true;
+                zzz.live.push({ sprite: sprite, born: now, base: sprite.position.clone() });
+            }
+            function dropZ(index) {
+                zzz.live[index].sprite.visible = false;
+                zzz.live.splice(index, 1);
+            }
+            function clearZ() { while (zzz.live.length) dropZ(zzz.live.length - 1); }
+            function stepZ(now) {
+                for (var i = zzz.live.length - 1; i >= 0; i--) {
+                    var item = zzz.live[i], age = now - item.born, u = age / Z_LIFE_MS;
+                    if (u >= 1) { dropZ(i); continue; }
+                    // 位移全部由 u 算，不用"每帧加一点"：帧率一变飘速就跟着变，慢机器上会飘得很慢。
+                    item.sprite.position.x = item.base.x + Math.sin(age * .0028) * .09 + u * .16;
+                    item.sprite.position.y = item.base.y + u * .55;
+                    var size = Z_SIZE * (.72 + u * .55);
+                    item.sprite.scale.set(size, size, 1);
+                    item.sprite.material.opacity = Math.min(1, u / .16) * Math.max(0, Math.min(1, (1 - u) / .25));
+                }
+            }
+            function sleepFx(dt, now) {
+                stepZ(now);
+                var want = motion.kind === 'sleep' ? 1 : 0;
+                zzz.blend += (want - zzz.blend) * (1 - Math.exp(-(want ? 1.5 : 6.5) * dt));
+                if (!want) {
+                    if (zzz.blend < .002) zzz.blend = 0;
+                    clearZ(); // 叫醒之后别再留一串没飘完的 Z
+                    return;
+                }
+                if (zzz.blend > .68 && now >= zzz.nextAt && zzz.live.length < Z_MAX && !reduced.matches) {
+                    zzz.nextAt = now + Z_EVERY_MS;
+                    spawnZ(now);
+                }
+            }
+            global.PetApp.setAudio = function (on) {
+                sound.on = on === true;
+                if (!sound.on && sound.ctx && sound.ctx.suspend) sound.ctx.suspend();
+                return true;
+            };
+            /**
+             * 宿主取的一次内部读数。截图只能告诉我"画没画出来"，说不出"有没有走到那一步"：
+             * 睡觉飘 Z 这种"没出现"的缺陷，光看图分不清是没睡着、是没生成、还是生成了没画出来。
+             */
+            global.PetApp.debug = function () {
+                var info = global.PetApp.inspect();
+                return JSON.stringify({
+                    kind: info.action, blend: Math.round(zzz.blend * 1000) / 1000,
+                    live: zzz.live.length, pool: zzz.pool.length,
+                    // nextAt 用的是 rAF 时间戳（和 performance.now 同一个原点），不能拿 Date.now 去减。
+                    nextInMs: Math.round(zzz.nextAt - (global.performance && performance.now ? performance.now() : 0)),
+                    hidden: document.hidden, reduced: reduced.matches,
+                    textures: info.textures, drawCalls: info.drawCalls, frames: info.renderedFrames,
+                });
+            };
             global.PetApp.play = function (kind) {
-                if (!running() || ['wave', 'jump', 'dance', 'spin'].indexOf(kind) < 0) return false;
+                if (!running() || PLAYABLE.indexOf(kind) < 0) return false;
+                var from = motion.kind;
                 if (reduced.matches) { render(); return true; }
-                motion.loop = false;
+                // 蹦跳类演完自己回待机（Motion.step 看的是 loop 为假且 durations 非零）；
+                // 睡觉和捂眼是常驻状态，由宿主在合适的时候再 play('idle') 叫回来。
+                motion.loop = !!PERSISTENT[kind];
                 motion.select('idle');
                 motion.select(kind);
+                // 叫醒这一下不能等下一帧去清：回到待机后循环走的是 tickIdle 那条拍子，
+                // sleepFx 未必还会再跑到，留在屏上的 Z 就成了"眼睛都睁开了还在打呼"。
+                if (kind !== 'sleep') clearZ();
                 syncMotion();
                 resume();
+                if (motion.kind === kind) sfx(kind, from);
                 return true;
             };
             global.PetApp.setActive = function (active) { hostActive = active === true; resume(); return true; };
@@ -1077,7 +1308,7 @@
                         fit.minX = Math.min(fit.minX, (corner.x + 1) / 2); fit.maxX = Math.max(fit.maxX, (corner.x + 1) / 2);
                         fit.minY = Math.min(fit.minY, (1 - corner.y) / 2); fit.maxY = Math.max(fit.maxY, (1 - corner.y) / 2);
                     }
-            return { species: state.species, outfit: { head: state.head, face: state.face, neck: state.neck, hand: state.hand }, action: motion.kind, actionTime: motion.time, renderedFrames: renderedFrames, shadowMap: renderer.shadowMap.enabled, softGL: softGL, hostActive: hostActive, petMeshes: meshes, drawCalls: renderer.info.render.calls, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, scheduled: !!(frameID || timerID), hidden: document.hidden, reducedMotion: reduced.matches, childMode: childMode, cellMode: cellMode, roomMode: roomMode, beatMs: IDLE_BEAT_MS, viewport: innerWidth + 'x' + innerHeight, frame: { left: fit.minX, right: fit.maxX, top: fit.minY, bottom: fit.maxY } }; };
+            return { species: state.species, outfit: { head: state.head, face: state.face, neck: state.neck, hand: state.hand }, action: motion.kind, actionTime: motion.time, renderedFrames: renderedFrames, shadowMap: renderer.shadowMap.enabled, softGL: softGL, hostActive: hostActive, petMeshes: meshes, drawCalls: renderer.info.render.calls, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, scheduled: !!(frameID || timerID), hidden: document.hidden, reducedMotion: reduced.matches, childMode: childMode, cellMode: cellMode, roomMode: roomMode, beatMs: IDLE_BEAT_MS, viewport: innerWidth + 'x' + innerHeight, pixelRatio: renderer.getPixelRatio(), buffer: renderer.domElement.width + 'x' + renderer.domElement.height, frame: { left: fit.minX, right: fit.maxX, top: fit.minY, bottom: fit.maxY } }; };
             syncUI();
             syncMotion();
             rebuild();
@@ -1139,9 +1370,8 @@
         const stage = document.getElementById('stage');
         if (THREE.ColorManagement)
             THREE.ColorManagement.legacyMode = false;
-        // 要不要 MSAA 按画布大小定，而不是按"是不是内嵌"定：首页那一格只有几十 dp，多重采样
-        // 换不来肉眼可见的边缘，却每次重绘都要多解一遍采样缓冲；试衣间满屏时那些轮廓需要这层。
-        const cellSized = innerWidth <= 160 || innerHeight <= 160;
+        // 多重采样不再按画布大小砍：小格只有二三十万像素，边缘的锯齿反而是那一格里最显眼的
+        // 画质损失；采样倍率的分档规则在 PetConfig.sampleRatio 里，两处调用点共用一条。
         /**
          * 画质档要按"光栅化由谁做"来定，屏幕大小只是它的代理：代理说不出模拟器、云手机、
          * 关掉硬件加速的手机这些没有 GPU 的场合，而它们报出来的尺寸和真机一模一样。
@@ -1173,8 +1403,8 @@
                 return false;
             }
         })();
-        const renderer = new THREE.WebGLRenderer({ antialias: !cellSized && !softGL, alpha: true, preserveDrawingBuffer: false });
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, softGL ? 1 : (innerWidth <= 820 || innerHeight <= 480) ? 1.5 : 2));
+        const renderer = new THREE.WebGLRenderer({ antialias: !softGL, alpha: true, preserveDrawingBuffer: false });
+        renderer.setPixelRatio(PetConfig.sampleRatio(innerWidth, innerHeight, softGL));
         renderer.setSize(innerWidth, innerHeight);
         renderer.shadowMap.enabled = innerWidth > 820 && innerHeight > 480 && !softGL;
         renderer.shadowMap.type = THREE.PCFSoftShadowMap;

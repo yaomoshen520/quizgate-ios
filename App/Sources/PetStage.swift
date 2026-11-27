@@ -31,7 +31,7 @@ struct PetStage: UIViewRepresentable {
         web.navigationDelegate = context.coordinator
         web.scrollView.isScrollEnabled = false
         if let url = Bundle(for: Coordinator.self).url(forResource: "mobile-pet", withExtension: "html") {
-            web.loadFileURL(url, allowingReadAccessTo: url)
+            web.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
         }
         return web
     }
@@ -40,7 +40,7 @@ struct PetStage: UIViewRepresentable {
         let call = "window.PetApp && PetApp.setAppearance(\(pet),{head:\(outfit.head),face:\(outfit.face),neck:\(outfit.neck),hand:\(outfit.hand)})"
         if tick != context.coordinator.lastTick {
             context.coordinator.lastTick = tick
-            if context.coordinator.loaded && ["wave","jump","dance","spin"].contains(motion) {
+            if context.coordinator.loaded && ["idle", "wave", "jump", "dance", "spin", "sleep", "cover"].contains(motion) {
                 web.evaluateJavaScript("PetApp.play('\(motion)')")
             }
         }
