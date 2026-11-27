@@ -1091,6 +1091,15 @@ message RegisterReply {
   string parent_token = 1;
 }
 
+// 用户名独立校验：注册页失焦和最终提交各问一次，服务端是唯一事实源。
+message CheckUsernameRequest {
+  string username = 1;
+}
+
+message CheckUsernameReply {
+  bool available = 1;
+}
+
 // 注册页进来先取一枚码：访客手上本来就没有码，"先找管理员要一枚"是这条流程里最劝人的一步。
 // 取到的码走的就是原来那一条注册路径——一次一用、用掉作废，注册那一段没有新增语义。
 message RegisterCodeRequest {
@@ -1648,6 +1657,10 @@ enum EnvProbeSignal {
   ENV_PROBE_SIGNAL_UNKNOWN = 0;
   ENV_PROBE_SIGNAL_NOT_OBSERVED = 1;
   ENV_PROBE_SIGNAL_OBSERVED = 2;
+  // 改造面（root / 模拟器 / hook 框架 / 注入）要求两条以上互相独立的通道才给 OBSERVED。
+  // 只有一条通道命中时是 SUSPECT：它既不是"干净"也不是"确认"，台账上是三格，不许折叠。
+  // 老的客户端只会发 0/1/2，所以这一档对既有设备零影响。
+  ENV_PROBE_SIGNAL_SUSPECT = 3;
 }
 
 enum EnvProbeVerdict {
@@ -1658,12 +1671,62 @@ enum EnvProbeVerdict {
   ENV_PROBE_VERDICT_NON_SYSTEM_USER = 4;
 }
 
+// 改造面的独立档位。**不与上面的 EnvProbeVerdict 合并**：那一条说的是"包名归属可不可信"，
+// 这一条说的是"这台机器被动过没有"，两件事合成一个徽标就会互相掩盖——
+// 一台 root 但没多开的机器会显示"未发现"，而那正是我们要看见的组合。
+enum EnvProbeRiskVerdict {
+  ENV_PROBE_RISK_VERDICT_UNKNOWN = 0;
+  ENV_PROBE_RISK_VERDICT_NONE = 1;
+  ENV_PROBE_RISK_VERDICT_SUSPECT = 2;
+  ENV_PROBE_RISK_VERDICT_CONFIRMED = 3;
+}
+
 message EnvProbeReportRequest {
   int64 sequence = 1;
   int64 observed_at_ms = 2;
   EnvProbeSignal managed_profile = 3;
   EnvProbeSignal non_system_user = 4;
   EnvProbeSignal app_storage_mismatch = 5;
+
+  // 6 号往后是第二轮改造面。字段号底账：本消息在加这批字段之前最大用到 5。
+  // 全部按"读数"处理：客户端不因这些字节拦任何东西，判定与处置在服务端。
+  EnvProbeSignal root = 6;
+  EnvProbeSignal emulator = 7;
+  EnvProbeSignal hook_framework = 8;
+  EnvProbeSignal runtime_injection = 9;
+
+  // 调试面与时间面：这四条是 Settings/系统属性读数，命中不等于恶意，家长也可能自己开过。
+  EnvProbeSignal adb_enabled = 10;
+  EnvProbeSignal dev_settings_enabled = 11;
+  EnvProbeSignal auto_time_disabled = 12;
+  EnvProbeSignal auto_tz_disabled = 13;
+
+  // SystemClock.elapsedRealtime() 在采集时刻的原值。
+  // 墙钟与单调钟的背离**不在端上算**：那要两份样本相减，而端上只留自己最后一轮的时刻，
+  // 一旦清数据就把基线丢了。服务端手里有相邻两样本，算得比我们准（见 EnvProbeItem 的 clock_drift_ms）。
+  int64 uptime_ms = 14;
+
+  // 命中摘要：只有类别与条数，**不含路径、不含包名**。形如 "r=f2p1;e=b1"。上限 64 字节。
+  // 这里刻意不做成"规则编号 + 计数"再配一张服务端字典：本期只可见，
+  // 编号在无字典的台账上等于没信息，而类别计数已经够人判断；等 §2.8 的清单下发真要做时再换形，
+  // 届时有 probe_rules_version 这一列可以对版本。
+  string hit_summary = 15;
+
+  // 端上判定清单的版本。清单现在是编译期的，服务端可下发是后续项，先把版本号这个槽位钉住。
+  int32 probe_rules_version = 16;
+
+  // 探测耗时：性能账，不是安全账。超预算要能看见是哪一类。
+  int32 elapsed_ms = 17;
+
+  // 失败/降级短码（≤32）：native 缺失、/proc 读不到、属性不给读。
+  // 有了 UNKNOWN 还要这一列，是因为"读不到"分两种——ROM 不给读 vs 确实没有，
+  // 前者是名单配错，后者是真干净，只有 UNKNOWN 分不开。（签名闸那个 "unreadable" 字面量的同一个教训。）
+  string reason_code = 18;
+
+  // 原生自证面（第三轮）：端上有两条读取路径时对得上不对得上，见 NativeGuardProbe。
+  // 字段号底账：本消息在加这一条之前最大用到 18。
+  // 老客户端不发这一条，服务端读到的是 UNSPECIFIED/UNKNOWN——那是"没测"，不是"测了且干净"。
+  EnvProbeSignal native_guard = 19;
 }
 
 message EnvProbeReportReply {
@@ -1686,6 +1749,32 @@ message EnvProbeItem {
   EnvProbeSignal non_system_user = 8;
   EnvProbeSignal app_storage_mismatch = 9;
   EnvProbeVerdict verdict = 10;
+
+  // 11 号往后与 EnvProbeReportRequest 6..18 一一对应，另加两条服务端算出来的读数。
+  EnvProbeSignal root = 11;
+  EnvProbeSignal emulator = 12;
+  EnvProbeSignal hook_framework = 13;
+  EnvProbeSignal runtime_injection = 14;
+  EnvProbeSignal adb_enabled = 15;
+  EnvProbeSignal dev_settings_enabled = 16;
+  EnvProbeSignal auto_time_disabled = 17;
+  EnvProbeSignal auto_tz_disabled = 18;
+  int64 uptime_ms = 19;
+  string hit_summary = 20;
+  int32 probe_rules_version = 21;
+  int32 elapsed_ms = 22;
+  string reason_code = 23;
+  EnvProbeRiskVerdict risk_verdict = 24;
+
+  // 服务端按相邻两份样本算：Δ(observed_at_ms) − Δ(uptime_ms)。
+  // 0 与"没算出来"必须分得开，所以这一条用 has_ 语义：单调钟回退（重启）时不下发这个字段，
+  // 台账显示"未知"而不是"0 毫秒"——后者会让人以为这台机时间没问题。
+  // 这是读数不是判定：墙上时钟比单调钟慢 6 小时，可能是孩子拨了时间，也可能是我们自己的采样窗口
+  // 被系统冻结过（那件事在停摆那轮已经实测存在），处置由人看。
+  optional int64 clock_drift_ms = 25;
+
+  // 原生自证面读数，与 EnvProbeReportRequest 的 19 号对应。字段号底账：此前最大用到 25。
+  EnvProbeSignal native_guard = 26;
 }
 
 message ListEnvProbeReply {
