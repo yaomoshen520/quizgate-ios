@@ -9,8 +9,8 @@ import XCTest
 final class VpnPlanTests: XCTestCase {
 
     func test公网IP字面量会被放行() {
-        let host = VpnPlan.allowedIPv4(fromBase: "http://101.35.194.117:53600")
-        XCTAssertEqual(host, "101.35.194.117")
+        let host = VpnPlan.allowedIPv4(fromBase: "http://203.0.113.97:53600")
+        XCTAssertEqual(host, "203.0.113.97")
     }
 
     func test没有端口和路径的IP也一样() {
@@ -47,7 +47,7 @@ final class VpnPlanTests: XCTestCase {
     /// 放行那句日志必须把"成立"和"不成立"写成两种长相：
     /// 远程翻日志时这是唯一能分清「路由没生效」和「压根没配」的线索。
     func test日志措辞分得开成立与不成立() {
-        XCTAssertTrue(VpnPlan.allowedNote(fromBase: "http://101.35.194.117:53600").contains("101.35.194.117"))
+        XCTAssertTrue(VpnPlan.allowedNote(fromBase: "http://203.0.113.97:53600").contains("203.0.113.97"))
         let domain = VpnPlan.allowedNote(fromBase: "https://gate.example.com")
         XCTAssertTrue(domain.contains("不是 IPv4 字面量"), domain)
         let missing = VpnPlan.allowedNote(fromBase: nil)
@@ -58,7 +58,7 @@ final class VpnPlanTests: XCTestCase {
     /// 表现是「配置全对但答题请求出不去」。这条断言是给将来换后端地址的人挡道的。
     func test网卡地址不与后端同段() {
         let tunnelFirst = VpnPlan.tunnelIPv4.split(separator: ".").first.map(String.init) ?? ""
-        let allowed = VpnPlan.allowedIPv4(fromBase: "http://101.35.194.117:53600") ?? ""
+        let allowed = VpnPlan.allowedIPv4(fromBase: "http://203.0.113.97:53600") ?? ""
         let backendFirst = allowed.split(separator: ".").first.map(String.init) ?? ""
         XCTAssertNotEqual(tunnelFirst, backendFirst, "两段撞车了，放行路由会被隧道自己的网卡吃掉")
     }
@@ -69,55 +69,55 @@ final class VpnPlanTests: XCTestCase {
     /// 这一档打不绿，真机上看到的表现是「VPN 永远不起」——不崩、不报错、日志也只有一句拒绝。
     func test单独配的IP让域名后端也能放行() {
         let allowed = VpnPlan.allowedIPv4(fromBase: "https://agreement.example.com:53605",
-                                          override: "101.35.194.117")
-        XCTAssertEqual(allowed, "101.35.194.117")
+                                          override: "203.0.113.97")
+        XCTAssertEqual(allowed, "203.0.113.97")
     }
 
     /// 配了就用配的，不静默改用 base 里那枚：两边各读各的 Info.plist，
     /// 一旦允许回落，「主 App 用的是 A、扩展用的是 B」这种两边自洽的分裂就再也查不出来。
     func test单独配的IP优先于后端地址里的IP() {
         let allowed = VpnPlan.allowedIPv4(fromBase: "http://192.168.1.76:8080",
-                                          override: "101.35.194.117")
-        XCTAssertEqual(allowed, "101.35.194.117")
+                                          override: "203.0.113.97")
+        XCTAssertEqual(allowed, "203.0.113.97")
     }
 
     /// 单独配的那枚写坏了（域名）时**不许**回落到 base：
     /// 那是配置错误，而这一格猜错的方向是「把孩子的网掐了却没留活路」。
     func test单独配的域名不回落而是拒绝起隧道() {
-        let allowed = VpnPlan.allowedIPv4(fromBase: "http://101.35.194.117",
+        let allowed = VpnPlan.allowedIPv4(fromBase: "http://203.0.113.97",
                                           override: "gate.example.com")
         XCTAssertNil(allowed, "override 写了域名就必须当场判负，不能偷偷用 base 那枚")
     }
 
     func test单独配的越界IP也算写坏() {
-        XCTAssertNil(VpnPlan.allowedIPv4(fromBase: "http://101.35.194.117", override: "256.1.1.1"))
+        XCTAssertNil(VpnPlan.allowedIPv4(fromBase: "http://203.0.113.97", override: "256.1.1.1"))
     }
 
     /// 没配 = 空串 = 只有空白，三种都当成「没配」，好让老形状（base 直接写 IP）继续生效。
     /// 这一档很实在：Info.plist 少注入一项时读到的就是 nil，而不是报错。
     func test没配或空白当成没配并回落到后端地址() {
-        XCTAssertEqual(VpnPlan.allowedIPv4(fromBase: "http://101.35.194.117", override: nil),
-                       "101.35.194.117")
-        XCTAssertEqual(VpnPlan.allowedIPv4(fromBase: "http://101.35.194.117", override: ""),
-                       "101.35.194.117")
-        XCTAssertEqual(VpnPlan.allowedIPv4(fromBase: "http://101.35.194.117", override: "   \n"),
-                       "101.35.194.117")
+        XCTAssertEqual(VpnPlan.allowedIPv4(fromBase: "http://203.0.113.97", override: nil),
+                       "203.0.113.97")
+        XCTAssertEqual(VpnPlan.allowedIPv4(fromBase: "http://203.0.113.97", override: ""),
+                       "203.0.113.97")
+        XCTAssertEqual(VpnPlan.allowedIPv4(fromBase: "http://203.0.113.97", override: "   \n"),
+                       "203.0.113.97")
     }
 
     /// 放行日志要留下「成的是哪一路」的痕迹：远程翻日志时，
     /// 「放行的是单独配的那枚」和「放行的是从后端地址顺手取的」得能分清。
     func test放行日志分得开两种来源() {
         let fromOverride = VpnPlan.allowedNote(fromBase: "https://gate.example.com",
-                                               override: "101.35.194.117")
-        XCTAssertTrue(fromOverride.contains("101.35.194.117"), fromOverride)
+                                               override: "203.0.113.97")
+        XCTAssertTrue(fromOverride.contains("203.0.113.97"), fromOverride)
         XCTAssertTrue(fromOverride.contains("单独配"), fromOverride)
 
-        let badOverride = VpnPlan.allowedNote(fromBase: "http://101.35.194.117",
+        let badOverride = VpnPlan.allowedNote(fromBase: "http://203.0.113.97",
                                               override: "gate.example.com")
         XCTAssertTrue(badOverride.contains("不是 IPv4 字面量"), badOverride)
 
-        let fromBase = VpnPlan.allowedNote(fromBase: "http://101.35.194.117:53600", override: nil)
-        XCTAssertTrue(fromBase.contains("101.35.194.117"), fromBase)
+        let fromBase = VpnPlan.allowedNote(fromBase: "http://203.0.113.97:53600", override: nil)
+        XCTAssertTrue(fromBase.contains("203.0.113.97"), fromBase)
         XCTAssertFalse(fromBase.contains("单独配"), fromBase)
     }
 
@@ -128,9 +128,9 @@ final class VpnPlanTests: XCTestCase {
     /// 放行那枚 IP 也就永远用不上。egress 是把这两格一起算清的唯一判据。
     func test生产形状是域名后端加两枚放行出口() {
         let plan = VpnPlan.egress(fromBase: "https://agreement.example.com:53605",
-                                  allowIP: "101.35.194.117",
+                                  allowIP: "203.0.113.97",
                                   allowDNS: "223.5.5.5,119.29.29.29")
-        let want = VpnPlan.Egress(apiIPv4: "101.35.194.117", dnsIPv4s: ["223.5.5.5", "119.29.29.29"])
+        let want = VpnPlan.Egress(apiIPv4: "203.0.113.97", dnsIPv4s: ["223.5.5.5", "119.29.29.29"])
         XCTAssertEqual(plan, want)
     }
 
@@ -138,19 +138,19 @@ final class VpnPlanTests: XCTestCase {
     /// 判绿的下游是「起隧道并黑洞 DNS」，那正好是孩子答对也提交不上去的形状。
     func test域名后端漏配DNS出口时拒绝起隧道() {
         XCTAssertNil(VpnPlan.egress(fromBase: "https://gate.example.com",
-                                    allowIP: "101.35.194.117",
+                                    allowIP: "203.0.113.97",
                                     allowDNS: nil))
         XCTAssertNil(VpnPlan.egress(fromBase: "https://gate.example.com",
-                                    allowIP: "101.35.194.117",
+                                    allowIP: "203.0.113.97",
                                     allowDNS: "   "))
     }
 
     /// 后端本来就是 IP 字面量时不需要 DNS 出口，没配也照样成立 —— 老形状不能被新判据误伤。
     func testIP后端不需要DNS出口() {
-        let plan = VpnPlan.egress(fromBase: "http://101.35.194.117:53600",
+        let plan = VpnPlan.egress(fromBase: "http://203.0.113.97:53600",
                                   allowIP: nil,
                                   allowDNS: nil)
-        let want = VpnPlan.Egress(apiIPv4: "101.35.194.117", dnsIPv4s: [])
+        let want = VpnPlan.Egress(apiIPv4: "203.0.113.97", dnsIPv4s: [])
         XCTAssertEqual(plan, want)
     }
 
@@ -158,17 +158,17 @@ final class VpnPlanTests: XCTestCase {
     /// 配错一项还照样起隧道，等于把「到底放行了几枚」变成只有系统知道的事。
     func testDNS出口里有一项写坏就整条判负() {
         XCTAssertNil(VpnPlan.egress(fromBase: "https://gate.example.com",
-                                    allowIP: "101.35.194.117",
+                                    allowIP: "203.0.113.97",
                                     allowDNS: "223.5.5.5,ns.example.com"))
         XCTAssertNil(VpnPlan.egress(fromBase: "https://gate.example.com",
-                                    allowIP: "101.35.194.117",
+                                    allowIP: "203.0.113.97",
                                     allowDNS: "256.1.1.1"))
     }
 
     func test后端地址读不到时一律判负() {
-        XCTAssertNil(VpnPlan.egress(fromBase: nil, allowIP: "101.35.194.117",
+        XCTAssertNil(VpnPlan.egress(fromBase: nil, allowIP: "203.0.113.97",
                                     allowDNS: "223.5.5.5"))
-        XCTAssertNil(VpnPlan.egress(fromBase: "不是个URL", allowIP: "101.35.194.117",
+        XCTAssertNil(VpnPlan.egress(fromBase: "不是个URL", allowIP: "203.0.113.97",
                                     allowDNS: "223.5.5.5"))
     }
 
@@ -176,9 +176,9 @@ final class VpnPlanTests: XCTestCase {
     /// NEIPv4Route 收到空串时系统那边会不会连整份设置一起拒，我不想拿一轮 CI 去问。
     func testDNS出口的空白项被丢掉而不是留成空地址() {
         let plan = VpnPlan.egress(fromBase: "https://gate.example.com",
-                                  allowIP: "101.35.194.117",
+                                  allowIP: "203.0.113.97",
                                   allowDNS: " 223.5.5.5 , , 119.29.29.29, ")
-        let want = VpnPlan.Egress(apiIPv4: "101.35.194.117", dnsIPv4s: ["223.5.5.5", "119.29.29.29"])
+        let want = VpnPlan.Egress(apiIPv4: "203.0.113.97", dnsIPv4s: ["223.5.5.5", "119.29.29.29"])
         XCTAssertEqual(plan, want)
     }
 
@@ -186,22 +186,22 @@ final class VpnPlanTests: XCTestCase {
     /// 只有这句能指到真正要改的那一行配置。
     func test缺DNS出口那句日志点名DNS() {
         let missing = VpnPlan.egressNote(fromBase: "https://gate.example.com",
-                                         allowIP: "101.35.194.117",
+                                         allowIP: "203.0.113.97",
                                          allowDNS: nil)
         XCTAssertTrue(missing.contains("放行 DNS=没配"), missing)
 
         let ok = VpnPlan.egressNote(fromBase: "https://gate.example.com",
-                                    allowIP: "101.35.194.117",
+                                    allowIP: "203.0.113.97",
                                     allowDNS: "223.5.5.5,119.29.29.29")
         XCTAssertTrue(ok.contains("223.5.5.5"), ok)
         XCTAssertTrue(ok.contains("119.29.29.29"), ok)
 
-        let ipBackend = VpnPlan.egressNote(fromBase: "http://101.35.194.117:53600",
+        let ipBackend = VpnPlan.egressNote(fromBase: "http://203.0.113.97:53600",
                                            allowIP: nil, allowDNS: nil)
         XCTAssertTrue(ipBackend.contains("不需要放行 DNS"), ipBackend)
 
         let badList = VpnPlan.egressNote(fromBase: "https://gate.example.com",
-                                         allowIP: "101.35.194.117",
+                                         allowIP: "203.0.113.97",
                                          allowDNS: "ns.example.com")
         XCTAssertTrue(badList.contains("里面有不是 IPv4 字面量的项"), badList)
     }
