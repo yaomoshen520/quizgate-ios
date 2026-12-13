@@ -122,13 +122,15 @@ enum ShieldPrompt {
     /// - Parameter dueMs: 本轮阈值到点的时刻（服务器时间基准）。
     ///   传的是**时间差**，不是绝对时刻：触发器量的是设备墙钟，而我们那套时钟换算只存在于
     ///   `state.nowMs()` 里。两边各自换算会引入孩子改系统时钟的口子，用差值就没这件事。
-    static func scheduleDue(dueMs: Int64, nowMs: Int64) {
+    static func scheduleDue(dueMs: Int64, nowMs: Int64,
+                            completion: ((Bool, String) -> Void)? = nil) {
         let seconds = Double(dueMs - nowMs) / 1000
         guard seconds >= 1 else {
             // 排在一个过去的时间点上，系统是直接丢还是立刻发没有原文可依，所以不赌：
             // 已经过点的这一轮交给落盾那条提示，下一次重配会排到未来。
-            DiagLog.record("prompt", "到点提示没排：算出来已过 " + String(Int(-seconds)) + " 秒",
-                           level: .warn, nowMs: nowMs)
+            let text = "到点提示没排：已经过点"
+            DiagLog.record("prompt", text, level: .warn, nowMs: nowMs)
+            completion?(false, text)
             return
         }
         let content = UNMutableNotificationContent()
@@ -145,21 +147,31 @@ enum ShieldPrompt {
             let center = UNUserNotificationCenter.current()
             let status = await center.notificationSettings().authorizationStatus
             guard status.promptGranted else {
-                DiagLog.record("prompt", "到点提示没排：通知权限 status="
-                                   + String(status.rawValue) + "（" + status.promptLabel + "）",
+                let text = "到点提示没排：\(status.promptLabel)"
+                DiagLog.record("prompt", text + " status=" + String(status.rawValue),
                                level: .warn, nowMs: nowMs)
+                completion?(false, text)
                 return
             }
             do {
                 // 同一个 identifier 重复 add 是替换语义，所以心跳里反复重配只会把下一次往后推，
                 // 不会在通知中心堆出一排 —— 这一点和 fire() 用固定 id 是同一个理由。
                 try await center.add(request)
+                let pending = await center.pendingNotificationRequests()
+                guard pending.contains(where: { $0.identifier == dueIdentifier }) else {
+                    let text = "到点提示没排上：系统回读里没有这条请求"
+                    DiagLog.record("prompt", text, level: .error, nowMs: nowMs)
+                    completion?(false, text)
+                    return
+                }
                 let minutes = Int(seconds / 60)
-                DiagLog.record("prompt", "已排定到点提示 " + String(minutes) + " 分钟后",
-                               nowMs: nowMs)
+                let text = "到点提示已排进系统：\(minutes) 分钟后"
+                DiagLog.record("prompt", text, nowMs: nowMs)
+                completion?(true, text)
             } catch {
-                DiagLog.record("prompt", "到点提示没排上：" + error.localizedDescription,
-                               level: .error, nowMs: nowMs)
+                let text = "到点提示没排上：" + error.localizedDescription
+                DiagLog.record("prompt", text, level: .error, nowMs: nowMs)
+                completion?(false, text)
             }
         }
     }

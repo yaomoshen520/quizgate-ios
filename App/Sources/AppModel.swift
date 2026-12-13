@@ -166,6 +166,9 @@ final class AppModel: ObservableObject {
             banner = "本地状态读不出来（\(reason)），盾牌保持原样，请连一次服务器修复"
             DiagLog.record("state", "本地状态读不出来：" + reason + "，盾牌保持原样", level: .error)
         }
+        // 装扮槽位仍以下一心跳为准，但颜色必须先恢复，避免重启后到下一次心跳前退回原色。
+        wornOutfit.mainColor = state.outfitMainColor
+        wornOutfit.bellyColor = state.outfitBellyColor
         if let restored = SelectionArchive.decode(state.selectionData) {
             // includeEntireCategory 是 let，只能在 init 时定；旧存档是 false（红果被合并成
             // 了分类令牌）。重建一份 true 的并搬回令牌，下次「重新选择」时选择器才会把
@@ -229,6 +232,24 @@ final class AppModel: ObservableObject {
 
     func refreshPromptStatus() async {
         promptStatus = await ShieldPrompt.status()
+        if promptStatus?.promptGranted == true {
+            scheduleCurrentCyclePrompt()
+        }
+    }
+
+    private func scheduleCurrentCyclePrompt() {
+        guard let started = state.monitoringStartedAtMs,
+              let rule = state.rule,
+              rule.enabled,
+              rule.thresholdMinutes > 0 else {
+            ShieldPrompt.cancelDue()
+            promptNote = "到点提示没排：本轮监控还没配好"
+            return
+        }
+        let dueMs = started + Int64(rule.thresholdMinutes) * 60_000
+        ShieldPrompt.scheduleDue(dueMs: dueMs, nowMs: state.nowMs()) { [weak self] _, text in
+            self?.promptNote = text
+        }
     }
 
     /// setup 那一屏的按钮。权限只在「从没问过」时弹一次窗，之后要么去系统设置，要么已经是开的。
@@ -259,8 +280,10 @@ final class AppModel: ObservableObject {
         var request = Quizgate_EnrollRequest()
         request.installID = state.installId
         request.deviceModel = "\(UIDevice.current.model) / iOS \(UIDevice.current.systemVersion)"
-        // androidApiLevel 刻意留 0：往这个字段里塞 iOS 版本号是在协议里撒谎，
-        // 服务端要区分平台应当看 deviceModel，或者以后加一个平台字段。
+        // 服务端只在 enroll 写设备画像，心跳不补——少报这一格，这台 iPhone 就永久落在
+        // platform 空值里，跟"没升级的老安卓"混在同一组，家长后台按平台筛不出 iOS。
+        request.platform = "ios"
+        // androidApiLevel 刻意留 0：往这个字段里塞 iOS 版本号是在协议里撒谎。
         do {
             let reply: Quizgate_EnrollReply = try await api.post(
                 "enroll", token: nil, request: request, reply: Quizgate_EnrollReply.self
@@ -360,8 +383,7 @@ final class AppModel: ObservableObject {
                 // 到点那一声明白地排给系统，不等时刻到了再发：那一刻孩子正玩在别家 App 里，
                 // 我们的进程多半已经被划掉，`promptForShield()` 那条根本跑不到。
                 // 第 1 档阈值就是盾牌该落的那一刻，所以排期和落盾用的是同一个数。
-                ShieldPrompt.scheduleDue(dueMs: startedAtMs + Int64(step) * 60_000, nowMs: startedAtMs)
-                promptNote = "到点提示已排进系统：" + String(step) + " 分钟后（App 被划掉也照样响）"
+                scheduleCurrentCyclePrompt()
             case .noSelection:
                 state.monitoringActivity = nil
                 state.monitoringStartedAtMs = nil
@@ -440,6 +462,19 @@ final class AppModel: ObservableObject {
         remoteStream?.start()
     }
 
+    /// 商店、换宠和保存装扮的回包都带服务端确认后的颜色。立即写入共享状态，
+    /// 这样孩子在下次心跳前重启 App 也不会看到配色跳回物种默认色。
+    func cacheOutfitColors(_ outfit: Quizgate_PetOutfit) {
+        let mainColor = outfit.mainColor, bellyColor = outfit.bellyColor
+        guard wornOutfit.mainColor != mainColor || wornOutfit.bellyColor != bellyColor ||
+              state.outfitMainColor != mainColor || state.outfitBellyColor != bellyColor else { return }
+        wornOutfit.mainColor = mainColor
+        wornOutfit.bellyColor = bellyColor
+        state.outfitMainColor = mainColor
+        state.outfitBellyColor = bellyColor
+        persist()
+    }
+
     func heartbeat() async {
         guard let token = state.deviceToken, let api else { return }
         var request = Quizgate_HeartbeatRequest()
@@ -463,6 +498,8 @@ final class AppModel: ObservableObject {
             state.deviceBound = reply.deviceBound
             activePet = reply.deviceBound && reply.ownedPetIds.contains(reply.activePetID) ? reply.activePetID.rawValue : 0
             wornOutfit = reply.petOutfit
+            state.outfitMainColor = wornOutfit.mainColor
+            state.outfitBellyColor = wornOutfit.bellyColor
             AppGroup.defaults?.set(reply.logUploadMode.rawValue, forKey: "quizgate.logUploadMode")
             applyAvatar(reply.avatarID.rawValue)
             // 成就快照随心跳缓存：形象持久佩戴皇冠勋章，不必等答对那一跳（与安卓一致）。

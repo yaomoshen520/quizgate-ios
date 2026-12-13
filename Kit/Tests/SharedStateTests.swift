@@ -35,6 +35,8 @@ final class SharedStateTests: XCTestCase {
         state.clockOffsetMs = -1234
         state.ledger.playedMs = 55_000
         state.selectionData = Data([0xDE, 0xAD, 0xBE, 0xEF])
+        state.outfitMainColor = "#5fe3b3"
+        state.outfitBellyColor = "#dcfff0"
         XCTAssertTrue(StateStore.save(state, to: defaults))
 
         guard case .ok(let loaded) = StateStore.load(from: defaults) else {
@@ -43,11 +45,11 @@ final class SharedStateTests: XCTestCase {
         XCTAssertEqual(loaded, state)
     }
 
-    /// 老 payload 没有这两个键也必须解得出来（monitoringActivity / dailyLimitReachedOnDay
-    /// 是后加的，所以它们必须是可选的）。
+    /// 老 payload 没有这些后加的可选键也必须解得出来（监控字段与萌宠配色都是后加的，
+    /// 所以它们必须是可选的）。
     ///
     /// 为什么单独测这一条：schemaVersion 停在 1，而版本不符走的是 .corrupt，
-    /// corrupt 分支永远不会重写状态。如果这两个字段写成非可选，升级后第一次
+    /// corrupt 分支永远不会重写状态。如果这些字段写成非可选，升级后第一次
     /// load 就判 corrupt，那台设备的闸门会卡在旧状态上直到重装——
     /// 现场表现正好就是本次要修的那个「盾牌永远不来」。
     func testPayloadWithoutTheNewOptionalKeysStillDecodes() throws {
@@ -59,10 +61,14 @@ final class SharedStateTests: XCTestCase {
         var stripped = encoded
         stripped.removeValue(forKey: "monitoringActivity")
         stripped.removeValue(forKey: "dailyLimitReachedOnDay")
+        stripped.removeValue(forKey: "outfitMainColor")
+        stripped.removeValue(forKey: "outfitBellyColor")
         XCTAssertNil(stripped["monitoringActivity"])
         XCTAssertNil(stripped["dailyLimitReachedOnDay"])
+        XCTAssertNil(stripped["outfitMainColor"])
+        XCTAssertNil(stripped["outfitBellyColor"])
         XCTAssertNotNil(stripped["schemaVersion"], "反例前提：这仍是当前版本的 payload，不是靠版本不符混过去的")
-        XCTAssertNotNil(stripped["installId"], "反例前提：除了那两个键，payload 本身是完整的")
+        XCTAssertNotNil(stripped["installId"], "反例前提：除了这些可选键，payload 本身是完整的")
         defaults.set(try JSONSerialization.data(withJSONObject: stripped),
                      forKey: SharedState.storageKey)
 
@@ -71,6 +77,8 @@ final class SharedStateTests: XCTestCase {
         }
         XCTAssertNil(loaded.monitoringActivity)
         XCTAssertNil(loaded.dailyLimitReachedOnDay)
+        XCTAssertNil(loaded.outfitMainColor)
+        XCTAssertNil(loaded.outfitBellyColor)
         XCTAssertEqual(loaded.deviceToken, "token-old")
         XCTAssertEqual(loaded.ledger.playedMs, 120_000)
 

@@ -6,6 +6,7 @@ import SwiftProtobuf
 import QuizGateKit
 
 private final class FixtureProtocol: URLProtocol {
+    static var lastSavedOutfit: Quizgate_PetOutfit?
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func stopLoading() {}
@@ -25,7 +26,10 @@ private final class FixtureProtocol: URLProtocol {
             reply.correct = true
             reply.pointsEarned = 3
             data = try! reply.serializedData()
-        } else if path == "pet-shop" {
+        } else if ["pet-shop", "pet-wear", "pet-outfit", "pet-redeem", "pet-accessory-redeem"].contains(path) {
+            if path == "pet-outfit", let body = request.httpBody {
+                FixtureProtocol.lastSavedOutfit = try? Quizgate_SavePetOutfitRequest(serializedData: body).outfit
+            }
             var reply = Quizgate_PetStateReply()
             var pet = Quizgate_PetPrice()
             pet.petID = Quizgate_PetId(rawValue: 2)!
@@ -35,6 +39,7 @@ private final class FixtureProtocol: URLProtocol {
             var item = Quizgate_AccessoryPrice()
             item.accessoryID = 9; item.slot = "hand"; item.label = "气球"; item.cost = 20
             reply.accessoryPrices = [item]; reply.ownedAccessoryIds = [9]; reply.outfit.hand = 9
+            reply.outfit.mainColor = "#5fe3b3"; reply.outfit.bellyColor = "#dcfff0"
             data = try! reply.serializedData()
         }
         let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil,
@@ -78,6 +83,41 @@ private final class FixtureProtocol: URLProtocol {
         }
         await model.submitAnswer(index: 0)
         XCTAssertTrue(model.answeredCorrect)
+    }
+
+    func testPetColorsSurviveShopWearDressAndRendererBridge() async throws {
+        FixtureProtocol.lastSavedOutfit = nil
+        let api = try XCTUnwrap(model().api)
+        let token = "test-device"
+        let shop = try await api.post("pet-shop", token: token, request: Quizgate_SelectPetRequest(),
+                                      reply: Quizgate_PetStateReply.self)
+        XCTAssertEqual(shop.outfit.mainColor, "#5fe3b3")
+        XCTAssertEqual(shop.outfit.bellyColor, "#dcfff0")
+
+        var wear = Quizgate_SelectPetRequest()
+        wear.petID = shop.activePetID
+        let worn = try await api.post("pet-wear", token: token, request: wear,
+                                      reply: Quizgate_PetStateReply.self)
+        XCTAssertEqual(worn.outfit.mainColor, "#5fe3b3")
+        XCTAssertEqual(worn.outfit.bellyColor, "#dcfff0")
+
+        var save = Quizgate_SavePetOutfitRequest()
+        save.petID = worn.activePetID
+        save.outfit = worn.outfit
+        let dressed = try await api.post("pet-outfit", token: token, request: save,
+                                         reply: Quizgate_PetStateReply.self)
+        let sent = try XCTUnwrap(FixtureProtocol.lastSavedOutfit)
+        XCTAssertEqual(sent.mainColor, "#5fe3b3")
+        XCTAssertEqual(sent.bellyColor, "#dcfff0")
+        XCTAssertEqual(dressed.outfit.mainColor, "#5fe3b3")
+        XCTAssertEqual(dressed.outfit.bellyColor, "#dcfff0")
+
+        let script = PetStage.appearanceScript(pet: dressed.activePetID.rawValue, outfit: dressed.outfit)
+        XCTAssertTrue(script.contains("PetApp.setColors(\"#5fe3b3\",\"#dcfff0\")"))
+        var defaults = Quizgate_PetOutfit()
+        XCTAssertTrue(PetStage.appearanceScript(pet: 2, outfit: defaults).contains("PetApp.setColors(null,null)"))
+        defaults.mainColor = ""; defaults.bellyColor = ""
+        XCTAssertTrue(PetStage.appearanceScript(pet: 2, outfit: defaults).contains("PetApp.setColors(null,null)"))
     }
 
     private func stage(in view: UIView) -> WKWebView? {
@@ -153,6 +193,8 @@ private final class FixtureProtocol: URLProtocol {
         let model = model()
         model.activePet = 2
         model.wornOutfit.hand = 9
+        model.wornOutfit.mainColor = "#5fe3b3"
+        model.wornOutfit.bellyColor = "#dcfff0"
         var achievement = Quizgate_AchievementState()
         achievement.points = 35
         achievement.level = 2

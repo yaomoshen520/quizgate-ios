@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
-<head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-WKFIDwYqP2qekIs0PuGcnY7XwjDDsmc3UTeY+abuwfo=' 'sha256-zSGTrENQC+A6ejW49rO5TV8kwi3J8I2wgxB+yjHs7eA=' 'sha256-9Ha0plsjgAqoQA1z9gP4F+M717xRQtOk1GhTq7vyxJI=' 'sha256-xPUT50iK3Ef2kRVjn1wF6qtDeKZ1Wmx0LrfcgAKmYS8=' 'sha256-Fg5buuy/pQWrxmpMxPL0Zed2m2s1Ndk+bEA9JVJRAIU=' 'sha256-h1JkN7W8zpIl+Tl5E90/NKojiOzG6hBYO/SPPNFRqqQ=' 'sha256-5aB3nr9LDIlU/tizLBxlxj5DSSOIN2v4SBKD3OzDJTo='; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'"><script>window.QG_CHILD={pet:1,fit:'room'}</script>
+<head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-WKFIDwYqP2qekIs0PuGcnY7XwjDDsmc3UTeY+abuwfo=' 'sha256-o/0RiDYOtRjyRNdqsTIq6QaqjWxvoGtqxh/wsUYzlCI=' 'sha256-zSGTrENQC+A6ejW49rO5TV8kwi3J8I2wgxB+yjHs7eA=' 'sha256-85vzsMo+JzaOM59CW7c+7WkO9yoBy2tg1oN0/ZMOgps=' 'sha256-xPUT50iK3Ef2kRVjn1wF6qtDeKZ1Wmx0LrfcgAKmYS8=' 'sha256-Fg5buuy/pQWrxmpMxPL0Zed2m2s1Ndk+bEA9JVJRAIU=' 'sha256-Ys1ywMxAxfqodxN0fxjg/Bd1nE5U+hhLnCh/MOoW9tI=' 'sha256-hhwsuimvV77iVOeT1UtsbIT6tUbKKrbLMx1/QCLIg5w=' 'sha256-5aB3nr9LDIlU/tizLBxlxj5DSSOIN2v4SBKD3OzDJTo='; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'"><script>window.QG_CHILD={pet:1,fit:'room'}</script>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <meta name="quizgate-mode" content="preview">
 <meta charset="UTF-8" />
@@ -122,7 +122,19 @@
   @media(max-width:820px),(max-height:480px){.panel{visibility:hidden}.panel.open{visibility:visible}}
   /* 孩子端内嵌：只留那只萌宠，背景必须透，让安卓卡片底色透上来。 */
   html.child-mode,html.child-mode body{background:none transparent!important}
+  /* 隐藏也必须落在 CSS 里。pet-controls.js 挂在 </body> 前，等它跑起来，浏览器早把
+     顶栏、画廊、工坊面板、提示条画过一遍了——真机上看到的就是"先闪一下网页画面，
+     再切到宠物"那一帧。按"除 #stage 之外"挑而不是列清单，界面以后加一块也不会漏。 */
+  html.child-mode body>*:not(#stage){display:none!important}
 </style>
+<script>
+  /* 类名要在头部就落到 html 元素上：宿主注入的那句 QG_CHILD 就排在这之前，
+     而上面两条规则只认类名。晚一步（等 body 末尾的脚本）就已经多画了一帧工坊界面。 */
+  (function () {
+      var child = window.QG_CHILD;
+      if (child && parseInt(child.pet, 10) > 0) document.documentElement.classList.add('child-mode');
+  })();
+</script>
 </head>
 <body>
 <div id="stage" role="img" aria-label="可旋转查看的三维萌宠"></div>
@@ -178,7 +190,7 @@
   <p class="local-note" id="motionNotice" hidden>已跟随系统减少动态效果：自动动画暂停，仍可换装和手动旋转查看。</p>
   <button type="button" class="save" id="saveBtn">保存本机造型</button>
   <p class="notice" role="status" aria-live="polite" id="notice"></p>
-  <div class="actions"><button class="btn-rand" id="randBtn">🎲 随机</button><button class="btn-reset" id="resetBtn">重置</button><button class="btn-shot" id="shotBtn">📷 截图</button></div>
+  <div class="actions"><button class="btn-rand" id="randBtn">🎲 随机</button><button class="btn-reset" id="resetBtn">重置</button><button class="btn-shot" id="shotBtn">📷 截图</button><button class="btn-shot" id="fishBtn">🎣 钓鱼一轮</button></div>
 </div>
 <div class="gallery" id="gallery"><div class="gallery-row" id="petGallery" role="group" aria-label="九种宠物"></div><div class="gallery-row" id="gradeGallery" role="group" aria-label="年级灵感造型"><span class="g-title">年级灵感<br>仅换造型</span></div></div>
 <div class="scrim" id="scrim"></div>
@@ -325,12 +337,24 @@
      * 分档看的是画布有多大，不是"是不是内嵌"：满屏那一档省的是填充率，1.5 与 3 肉眼分不出；
      * 桌面陪伴那一格反过来——96dp 的窗口按 1.5 只画 144px，再被系统拉到 288px，整机看就是糊的。
      * 画布越小越要贴设备原生倍率，而 288×288 的三倍采样连满屏 1.5 倍那档的零头都不到。
+     *
+     * 12-12 用户那句「钓鱼渲染出来不清晰，没有陪伴清晰」暴露这条规则只按 CSS 尺寸分档是错的：
+     * 糊不糊取决于**画布输出多少设备像素**，而 CSS 尺寸隔着 density 说话。河边那一格在 480dpi
+     * 的机器上是 691 设备像素＝230 CSS，落进"手机档"拿 1.5，只画 345 再被系统拉到 691，
+     * 每边糊两倍；陪伴那格 65 CSS 落在 ≤160 档拿 3 倍，反而是 1:1。所以补一道按输出的兜底：
+     * 按当前档位算出来仍不超过 NATIVE_CANVAS_CAP 见方的，直接贴设备原生倍率。
+     * 上限取 768 是有讲究的——手机满屏那档（400×800 CSS 按 1.5＝600×1200）长边过不了这道，
+     * 所以满屏预览和试衣间的填充率一点没动，只有这两格小窗受益。
      */
+    var NATIVE_CANVAS_CAP = 768;
     function sampleRatio(w, h, soft) {
         if (soft)
             return 1;
         var dpr = global.devicePixelRatio || 1;
-        return Math.min(dpr, w <= 820 || h <= 480 ? 3 : 2);
+        var tier = w <= 160 || h <= 160 ? 3 : w <= 820 || h <= 480 ? 3 : 2;
+        if (w * tier <= NATIVE_CANVAS_CAP && h * tier <= NATIVE_CANVAS_CAP)
+            tier = dpr;
+        return Math.min(dpr, tier);
     }
     function decode(text) {
         if (typeof text !== 'string' || text.length > 2048)
@@ -968,6 +992,1286 @@
 
 </script>
 <script>
+/* Classic script; procedural river stage. No network, no downloaded art, no model loader.
+   Reel tick, hooked-fish flop and ripple lifecycle are numeric adaptations of
+   KuroCat (MIT); see PURR-LICENSE.txt */
+(function (global) {
+    'use strict';
+
+    /*
+     * 水是一片收得住的河湾，不是无边无际的海。上一版水面铺到 ±33、岸退到 31，
+     * 镜头又只有 17 远——结果是一块绿色圆盘浮在蓝色大洋上，船漂在太平洋里钓鱼。
+     * 现在水半径 23、岸 22 正好压住水沿：船外一圈水，再往外就是岸，看着才像在河里。
+     */
+    var WATER_R = 23, SHORE_R = 22;
+    /**
+     * 浮层那片水洼收到 5.2：4.05 那一版的不透明核心（0.62×半径＝2.51）比船半长 2.98 还小，
+     * 凡是能看见的水全落在渐隐带里——截图上鱼和浮漂漂在白地上就是这么来的。
+     * 5.2 配 0.82 的实色核心（4.26）才把浮漂（3.56）和鱼道（≤4.2）整圈罩进实色水里；
+     * 上限也不是拍脑袋：再大就在方窗里铺到画框边，读起来是"桌面被蓝板盖住"。
+     * 12-12 天翼真机截图把上限又收紧一档：5.2 的水洼横着吃满 496px 悬浮窗的 96%，
+     * 渐隐带贴到窗边看着像被切了一刀（同屏 KuroCat 只占它窗口的 73%）。4.6 配 0.82
+     * 核心（3.77）仍罩得住浮漂 3.56 与鱼道 ≤3.33；机位拉到 16.5 后水洼缘投影 ±0.76，
+     * 每边留出约 12% 的透明边——取景断言把这条钉成了 0.80 的上限。
+     */
+    var PUDDLE_R = 4.6;
+    // 实色核心占半径的比例：鱼道和浮漂必须整圈落在这个实色盘里，否则就是"漂在白地上"。
+    // 取景断言按 waterRadius × 这个数算出鱼能游多远，所以它是契约的一部分，不是渲染细节。
+    var PUDDLE_CORE = .82;
+    /**
+     * 尺寸按"萌宠身体半径 1、站高约 2.1"来定（pet-models 里 SphereGeometry(1*plump) 坐在 y=1.05）。
+     * 之前这组数全按"半径 0.75、站高 1.2"算，于是船比宠物小、浮漂藏在身子后面。
+     * 两档共用同一个放大倍数：浮层那档单独缩小过，取景断言里那四枚船壳采样点就会对不上真实轮廓。
+     */
+    var BOAT_SCALE = 1.15;
+    var WATER_Y = -0.42;
+    var BOAT_WOOD = 0x9a5f33, BOAT_RIM = 0xd9a05b, BOAT_INNER = 0x7a4a26;
+    /**
+     * 船壳尺寸全部是**局部单位**（乘 BOAT_SCALE 之前）。吃水线、舱内底板、鱼巡游的最小半径
+     * 三个数都由这四个常量推出来，不许再各自硬写一份——上一版吃水线写死 -.365，
+     * 谁改了 BOAT_SCALE 那圈亮边就会离开水面。
+     */
+    var HULL_HALF_LEN = 2.59, HULL_BEAM = 1.60, HULL_TOP = .36, HULL_DEPTH = .92;
+    var DECK_Y = .02;
+    /**
+     * 浮漂落点：船的右前方，也就是**镜头这一侧**。放在船后面（-z）时鱼线会往画面上方走，
+     * 鱼竿看着就像背在身后；挪到镜头这边，竿、线、漂才连成一条"往前抛出去"的读法。
+     */
+    var BOBBER_AT = [2.2, WATER_Y, 2.8];
+    /** 起鱼后的定格：抬离水面、挂在竿尖下方偏右，够得着又不出画。 */
+    var LIFT_AT = [1.75, 0.66, -0.55];
+    /**
+     * 起鱼那一段是个真钟摆：鱼离水时带着收线的动量往外甩，再一格一格衰减到一点点余摆。
+     * HANG_LEN 是线长（竿尖到鱼身），HANG_TILT 是鱼相对那根线的固定倾角——
+     * 鱼嘴朝上挂 35°，既看得出是条鱼，又不会像死鱼一样笔直垂着。
+     * 摆幅只给 .24：竿尖本来就伸到画面右边，再大一点鱼尾就甩出画框（取景断言会报）。
+     */
+    var HANG_LEN = 1.10, HANG_TILT = -.62, PEND_SWING = .24;
+    /*
+     * 抱点取身体节点的**局部**坐标：胸前偏右、离地半个身位。写在素材这边而不是宿主那边，
+     * 是因为它和鱼长、竿长是同一个决定的三半——换鱼长得跟着挪抱点，分两处写就一定对不上。
+     */
+    var HUG_AT = [0.30, 0.52, 0.42], HUG_WAIT_S = .95, HUG_FLY_S = .45;
+    var PEND_RATE = 5.2, PEND_DECAY = .45, PEND_FLOOR = .35;
+    var LINE_SEGMENTS = 14;
+    /**
+     * 收线齿距照 KuroCat 实测的两档：咬上鱼 78ms 一响，空竿 135ms。
+     * 这就是"拉嘎"的来源——不是连续转动，是一格一格地合闸。
+     */
+    var TICK_MS_WITH_FISH = 78, TICK_MS_EMPTY = 135;
+    /**
+     * 水面高度场。所有泡在水里的东西（船、浮漂、波纹、水花原点）都采同一个函数，
+     * 因为它们必须站在同一次起伏上——各晃各的，船就"贴"在水面上而非"陷"进去。
+     *
+     * 同一个函数还直接喂给网格顶点，所以"水面自己在动"和"船跟着动"是同一件事的两次读取，
+     * 不是两套时序。梯度（dx/dz）顺手算出来当法线用，浪尖才会反光——
+     * 只挪顶点不改法线，水面就还是一块哑光塑料布。
+     *
+     * 频率比 KuroCat 低一个量级：它的波是贴着 1.58 尺的船算的，我们的河面半径 23，
+     * 照搬会碎成噪点。
+     */
+    function waveFull(x, z, t) {
+        var a = x * .95 + t * 1.9, b = z * 1.15 - t * 1.55,
+            c = (x + z) * .62 + t * 2.6, d = (x - z) * 1.45 - t * 3.1;
+        var sa = Math.sin(a), ca = Math.cos(a), sb = Math.sin(b), cb = Math.cos(b),
+            sc = Math.sin(c), cc = Math.cos(c), sd = Math.sin(d), cd = Math.cos(d);
+        return {
+            h: sa * .085 + cb * .070 + sc * .045 + cd * .028,
+            dx: ca * .0808 + cc * .0279 - sd * .0406,
+            dz: -sb * .0805 + cc * .0279 + sd * .0406
+        };
+    }
+    function waveAt(x, z, t) { return waveFull(x, z, t).h; }
+    var SPECIES = {
+        1: { name: 'minnow', length: 0.34, body: 0x9fd8ff, belly: 0xf2fbff, fin: 0x6fb7e8 },
+        2: { name: 'crucian', length: 0.50, body: 0xffc45e, belly: 0xfff2d0, fin: 0xe09a2c },
+        3: { name: 'perch', length: 0.68, body: 0x6ecb8f, belly: 0xe8fff0, fin: 0x2f8f5e, stripes: true },
+        4: { name: 'koi', length: 0.88, body: 0xff8f5e, belly: 0xfff8f2, fin: 0xff6b3d, patches: true }
+    };
+    var cache = {};
+
+    function material(color, roughness, extra) {
+        var key = color + ':' + roughness + ':' + JSON.stringify(extra || {});
+        if (!cache[key]) {
+            var options = { color: color, roughness: roughness, metalness: .04 };
+            Object.keys(extra || {}).forEach(function (k) { options[k] = extra[k]; });
+            cache[key] = new THREE.MeshStandardMaterial(options);
+        }
+        return cache[key];
+    }
+
+    function canvasTexture(size, draw) {
+        if (typeof document === 'undefined') return null;
+        var surface = document.createElement('canvas');
+        surface.width = surface.height = size;
+        draw(surface.getContext('2d'));
+        var map = new THREE.CanvasTexture(surface);
+        // 和萌宠贴图同一个坑：r147 只认 encoding，不声明就按线性色读，过完 ACES 湖蓝会褪成灰蓝。
+        map.encoding = THREE.sRGBEncoding;
+        map.wrapS = map.wrapT = THREE.RepeatWrapping;
+        map.needsUpdate = true;
+        return map;
+    }
+
+    /**
+     * 波纹必须横向整周期，否则平铺接缝是一条竖线；水常驻在动，那条线会跟着滚，
+     * 比没有水还显眼。所以频率只取 2π 的整数倍除以边长。
+     */
+    /**
+     * 水洼的收边：从中心到外沿由实到透。浮层那一片直接压在壁纸上，
+     * 圆盘切边就是一块蓝色贴纸——12-11 天翼那张截图里水沿把桌面图标齐刷刷切掉了半截。
+     * 整屏那一档不需要它：那里有堤岸接着，水沿本来就被岸壁挡住。
+     * core 是实色段占到半径的几成：默认 .62 给整屏无所谓，浮层必须传 .82——
+     * 实色核心若比船还小，船影之外能看见的水就全在半透带里，鱼看着像漂在白地上。
+     */
+    function fadeTexture(core) {
+        var stop = core || .62;
+        if (!cache.fade || cache.fadeCore !== stop) {
+            cache.fade = canvasTexture(128, function (g) {
+                var rad = g.createRadialGradient(64, 64, 8, 64, 64, 64);
+                rad.addColorStop(0, '#ffffff');
+                rad.addColorStop(stop, '#ffffff');
+                rad.addColorStop(1, '#000000');
+                g.fillStyle = rad;
+                g.fillRect(0, 0, 128, 128);
+            });
+            cache.fadeCore = stop;
+        }
+        return cache.fade;
+    }
+
+    function waveTexture() {
+        if (!cache.wave) cache.wave = canvasTexture(256, function (g) {
+            var sky = g.createLinearGradient(0, 0, 0, 256);
+            sky.addColorStop(0, '#2f86bd');
+            sky.addColorStop(1, '#1c5c8f');
+            g.fillStyle = sky;
+            g.fillRect(0, 0, 256, 256);
+            for (var row = 0; row < 30; row++) {
+                var base = row * 8.6 + (row % 2) * 3.1;
+                g.beginPath();
+                for (var x = 0; x <= 256; x += 2) {
+                    var y = base + Math.sin(x * Math.PI * 2 * 3 / 256 + row * .7) * 2.4
+                        + Math.sin(x * Math.PI * 2 * 9 / 256 + row * 1.9) * 1.1;
+                    if (x === 0) g.moveTo(x, y); else g.lineTo(x, y);
+                }
+                g.strokeStyle = 'rgba(214,246,255,' + (0.045 + (row % 5) * 0.024).toFixed(3) + ')';
+                g.lineWidth = row % 4 === 0 ? 2.4 : 1.2;
+                g.stroke();
+            }
+        });
+        return cache.wave;
+    }
+
+    function ringTexture() {
+        if (!cache.ring) cache.ring = canvasTexture(128, function (g) {
+            g.clearRect(0, 0, 128, 128);
+            var glow = g.createRadialGradient(64, 64, 24, 64, 64, 62);
+            glow.addColorStop(0, 'rgba(255,255,255,0)');
+            glow.addColorStop(.62, 'rgba(238,252,255,.9)');
+            glow.addColorStop(1, 'rgba(255,255,255,0)');
+            g.fillStyle = glow;
+            g.beginPath();
+            g.arc(64, 64, 62, 0, Math.PI * 2);
+            g.fill();
+        });
+        return cache.ring;
+    }
+
+    /**
+     * 水面真正"活"起来靠的是这层灰度起伏，不是颜色图：颜色贴图只让浪在平移，
+     * 高光却一动不动，看着就是一张动过的海报。bumpMap 让每道浪尖各自反光，
+     * 且它的滚动速率与颜色层不同，两层错拍才出得出"水面在涌"。
+     */
+    function bumpTexture() {
+        if (!cache.bump) cache.bump = canvasTexture(256, function (g) {
+            g.fillStyle = '#6a6a6a';
+            g.fillRect(0, 0, 256, 256);
+            for (var row = 0; row < 26; row++) {
+                var base = row * 9.9 + (row % 3) * 2.7;
+                g.beginPath();
+                for (var x = 0; x <= 256; x += 2) {
+                    var y = base + Math.sin(x * Math.PI * 2 * 2 / 256 + row * 1.3) * 3.6
+                        + Math.sin(x * Math.PI * 2 * 7 / 256 + row * 2.4) * 1.4;
+                    if (x === 0) g.moveTo(x, y); else g.lineTo(x, y);
+                }
+                g.strokeStyle = 'rgba(255,255,255,' + (0.18 + (row % 4) * 0.13).toFixed(3) + ')';
+                g.lineWidth = row % 3 === 0 ? 3.4 : 1.6;
+                g.stroke();
+            }
+        });
+        return cache.bump;
+    }
+
+    /** 水花与星点共用一张柔边圆点：加一团贴图比再写一个着色器便宜，粒子本来就只有几像素。 */
+    function dotTexture() {
+        if (!cache.dot) cache.dot = canvasTexture(64, function (g) {
+            var glow = g.createRadialGradient(32, 32, 0, 32, 32, 31);
+            glow.addColorStop(0, 'rgba(255,255,255,1)');
+            glow.addColorStop(.45, 'rgba(255,255,255,.72)');
+            glow.addColorStop(1, 'rgba(255,255,255,0)');
+            g.fillStyle = glow;
+            g.fillRect(0, 0, 64, 64);
+        });
+        return cache.dot;
+    }
+
+    /**
+     * 一个横剖面沿船长的收放规律。t 从 -1（尾）到 +1（首）。
+     * 首尾两个指数不一样：艏要收成刀锋（.85 收得快），艉留一点宽度当尾板（.55 收得慢）。
+     * 上一版整只船是 LatheGeometry 转出来的椭圆碗——首尾一样圆，任何角度看都像一只脸盆，
+     * 12-11 那张浮层截图里"船成了脸盆"就是这么来的。
+     */
+    function hullSection(t) {
+        var taper = Math.pow(Math.max(0, 1 - t * t), t >= 0 ? .85 : .55);
+        return {
+            w: HULL_BEAM * (.06 + .94 * taper),
+            d: HULL_DEPTH * (.22 + .78 * taper),
+            // 首尾舷沿略微抬起（sheer）：平的舷沿从侧面看就是一条直线，抬起来才有船的样子。
+            y: HULL_TOP * (1 + .12 * (1 - taper))
+        };
+    }
+
+    /**
+     * 船壳放样：每个站位一条 U 形剖面（右舷舷沿→龙骨→左舷舷沿），站与站之间连成面。
+     * 两端 w 收到 .06×beam，所以轮廓在艏艉收成一条窄缝而不是一个圆口。
+     */
+    function hullGeometry(stations, sections) {
+        var pos = [], idx = [], cols = sections + 1, i, j;
+        for (i = 0; i <= stations; i++) {
+            var t = i / stations * 2 - 1, s = hullSection(t), z = t * HULL_HALF_LEN;
+            for (j = 0; j <= sections; j++) {
+                var a = (j / sections - .5) * Math.PI, sa = Math.sin(a), ca = Math.cos(a);
+                /*
+                 * 底的指数比舷的大：|cos|^1.35 把船底压平、把两舷立起来。
+                 * 纯正弦断面是个半圆碗——那就是浴缸，不是船。
+                 */
+                pos.push(s.w * sa, s.y - s.d * Math.pow(Math.abs(ca), 1.35), z);
+            }
+        }
+        for (i = 0; i < stations; i++) for (j = 0; j < sections; j++) {
+            var a0 = i * cols + j, b0 = a0 + cols;
+            idx.push(a0, b0, a0 + 1, a0 + 1, b0, b0 + 1);
+        }
+        var geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+        geo.setIndex(idx);
+        geo.computeVertexNormals();
+        return geo;
+    }
+
+    /**
+     * 舷沿曲线：把每个站位的（±w, y）按"右舷尾→首、左舷首→尾"串成一条闭合样条。
+     * 上一版舷沿是 TorusGeometry——一个正圆环套在椭圆船身上，艏艉两端那截环直接离开船体，
+     * 看着像给脸盆套了个呼啦圈。
+     */
+    function sheerCurve(stations) {
+        var starboard = [], i;
+        for (i = 0; i <= stations; i++) {
+            var t = i / stations * 2 - 1, s = hullSection(t);
+            starboard.push(new THREE.Vector3(s.w, s.y, t * HULL_HALF_LEN));
+        }
+        var pts = starboard.slice();
+        for (i = starboard.length - 1; i >= 0; i--) pts.push(starboard[i].clone().setX(-starboard[i].x));
+        return new THREE.CatmullRomCurve3(pts, true, 'catmullrom', .5);
+    }
+
+    /**
+     * 吃水线那一圈。和舷沿同一套采样，但取的是"船壳正好等于水面高度"的那条交线：
+     * 解 y = s.y - s.d·|cos a|^1.35 得 |cos a|，代回拿 x。艏艉那几个站位整段都在水面以上，
+     * 自动就不进这条曲线——所以吃水线在两端自然收住，而不是硬套一圈。
+     */
+    function waterlineCurve(stations) {
+        var y = WATER_Y / BOAT_SCALE, starboard = [], i;
+        for (i = 0; i <= stations; i++) {
+            var t = i / stations * 2 - 1, s = hullSection(t);
+            var drop = s.y - y;
+            if (drop <= 0 || drop >= s.d) continue;
+            var ca = Math.pow(drop / s.d, 1 / 1.35), sa = Math.sqrt(Math.max(0, 1 - ca * ca));
+            starboard.push(new THREE.Vector3(s.w * sa, y, t * HULL_HALF_LEN));
+        }
+        var pts = starboard.slice();
+        for (i = starboard.length - 1; i >= 0; i--) pts.push(starboard[i].clone().setX(-starboard[i].x));
+        return new THREE.CatmullRomCurve3(pts, true, 'catmullrom', .5);
+    }
+
+    /**
+     * 舱内底板：取吃水线之上某一高度的那条轮廓，用 ShapeGeometry 铺平。
+     * 必须跟着船壳收窄——上一版是一片椭圆，在尖艏那两头直接戳出船外。
+     * 它还得正好接住脚：模型的脚在 y=0，底板低于 0 就是站在坑里。
+     */
+    function deckGeometry(stations) {
+        var y = DECK_Y, edge = [], i;
+        for (i = 0; i <= stations; i++) {
+            var t = i / stations * 2 - 1, s = hullSection(t);
+            var drop = s.y - y;
+            // 艏艉那几个站位整段都在底板以下，直接跳过；留下的站位必须带着自己的 t，
+            // 按数组下标重新归一化会把底板拉回全长，尖艏那两头就又戳出去了。
+            if (drop <= 0 || drop >= s.d) continue;
+            var ca = Math.pow(drop / s.d, 1 / 1.35), sa = Math.sqrt(Math.max(0, 1 - ca * ca));
+            edge.push({ x: s.w * sa * .965 - .02, z: t * HULL_HALF_LEN * .985 });
+        }
+        var shape = new THREE.Shape();
+        // 世界 z 对应 shape 的 -y：ShapeGeometry 躺在 XY 平面，宿主再绕 X 转 -90° 放平。
+        shape.moveTo(edge[0].x, -edge[0].z);
+        for (i = 1; i < edge.length; i++) shape.lineTo(edge[i].x, -edge[i].z);
+        for (i = edge.length - 1; i >= 0; i--) shape.lineTo(-edge[i].x, -edge[i].z);
+        shape.closePath();
+        return new THREE.ShapeGeometry(shape, 1);
+    }
+
+    function boat() {
+        var group = new THREE.Group();
+        var STATIONS = 26;
+        var hull = new THREE.Mesh(hullGeometry(STATIONS, 18),
+            material(BOAT_WOOD, .72, { side: THREE.DoubleSide }));
+        hull.castShadow = true;
+        hull.receiveShadow = true;
+        group.add(hull);
+        var floor = new THREE.Mesh(deckGeometry(STATIONS), material(BOAT_INNER, .82, { side: THREE.DoubleSide }));
+        floor.rotation.x = -Math.PI / 2;
+        floor.position.y = DECK_Y;
+        group.add(floor);
+        var rim = new THREE.Mesh(new THREE.TubeGeometry(sheerCurve(STATIONS), 120, .085, 8, true),
+            material(BOAT_RIM, .55));
+        rim.castShadow = true;
+        group.add(rim);
+        /*
+         * 坐板得跟着船壳收窄：定宽 2.5 的那一块在艉部会横穿舷沿。
+         * 这里按尾方向的站位宽度算出可用半宽，再留两指余量。
+         */
+        var benchZ = -1.30, benchT = benchZ / HULL_HALF_LEN, benchW = hullSection(benchT).w * .82;
+        var bench = new THREE.Mesh(new THREE.BoxGeometry(benchW * 2, .12, .44), material(BOAT_RIM, .6));
+        bench.position.set(0, DECK_Y + .14, benchZ);
+        group.add(bench);
+        // 吃水线：一圈亮边贴在船壳入水那一格。船会晃而水面是平的，没有这条线，
+        // 船壳就只是"悬在蓝色上方的一块木头"，读不出它排开了水。
+        var waterline = new THREE.Mesh(new THREE.TubeGeometry(waterlineCurve(STATIONS), 120, .06, 8, true),
+            new THREE.MeshBasicMaterial({ color: 0xeafcff, transparent: true, opacity: .55, depthWrite: false }));
+        group.add(waterline);
+        var oar = new THREE.Group();
+        oar.name = 'oar';
+        var shaft = new THREE.Mesh(new THREE.CylinderGeometry(.05, .05, 2.5, 8), material(BOAT_RIM, .62));
+        shaft.name = 'oar-shaft';
+        oar.add(shaft);
+        var blade = new THREE.Mesh(new THREE.BoxGeometry(.08, .6, .28), material(BOAT_WOOD, .58));
+        blade.name = 'oar-blade';
+        blade.position.y = -1.28;
+        oar.add(blade);
+        oar.position.set(-HULL_BEAM * .88, .3, .2);
+        oar.rotation.set(.16, 0, -.48);
+        group.add(oar);
+        return group;
+    }
+
+    function instanced(geometry, mat, places) {
+        if (!THREE.InstancedMesh) return null;
+        var mesh = new THREE.InstancedMesh(geometry, mat, places.length);
+        var dummy = new THREE.Object3D();
+        places.forEach(function (place, index) {
+            dummy.position.set(place[0], place[1], place[2]);
+            dummy.rotation.set(place[3] || 0, place[4] || 0, place[5] || 0);
+            dummy.scale.setScalar(place[6] === undefined ? 1 : place[6]);
+            dummy.updateMatrix();
+            mesh.setMatrixAt(index, dummy.matrix);
+        });
+        mesh.instanceMatrix.needsUpdate = true;
+        return mesh;
+    }
+
+    /**
+     * 水面必须是一张有内部顶点的极坐标网，不是 CircleGeometry。
+     * 扇形圆盘只有外圈一圈顶点 + 圆心一个，中间没有可挪的东西——那样"起伏"只能靠贴图滚动，
+     * 看着就是一张会动的蓝色墙纸，船永远压在平面上。
+     * 环数/扇数按"最短波长要采样到 ~4 个点"定；软件光栅那台机上直接砍一半。
+     */
+    function waterDisc(radius, rings, sectors) {
+        var pos = [], nor = [], uv = [], idx = [], span = sectors + 1, i, j;
+        for (i = 0; i <= rings; i++) {
+            var r = radius * i / rings;
+            for (j = 0; j <= sectors; j++) {
+                var a = j / sectors * Math.PI * 2, x = Math.cos(a) * r, z = Math.sin(a) * r;
+                pos.push(x, 0, z);
+                nor.push(0, 1, 0);
+                uv.push(.5 + x / radius / 2, .5 + z / radius / 2);
+            }
+        }
+        for (i = 0; i < rings; i++) for (j = 0; j < sectors; j++) {
+            var inner = i * span + j, outer = inner + span;
+            // 绕序要让法线朝 +Y：反了就是整片水从上方看不见（背面剔除）。
+            idx.push(inner, inner + 1, outer, inner + 1, outer + 1, outer);
+        }
+        var geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+        geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nor), 3));
+        geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uv), 2));
+        geo.setIndex(idx);
+        geo.userData.rings = rings;
+        geo.userData.sectors = sectors;
+        return geo;
+    }
+
+    /**
+     * 岸不许有顶盖：上一版改成封闭圆柱时，圆柱自带的上底面从上方看就是一整片绿色地板，
+     * 把船和水面全盖住了。所以这里只用开口的侧壁 + 一张环形草地，且草地内缘正好压在水沿外。
+     */
+    function shore() {
+        var group = new THREE.Group();
+        group.name = 'shore';
+        var wall = new THREE.Mesh(new THREE.CylinderGeometry(SHORE_R, SHORE_R + 2, 3, 56, 1, true),
+            material(0x4f7a44, .95, { side: THREE.DoubleSide }));
+        wall.position.set(0, .55 - 1.5, 0);
+        group.add(wall);
+        var ground = new THREE.Mesh(new THREE.RingGeometry(SHORE_R - .6, 70, 48, 1), material(0x63984f, .95));
+        ground.rotation.x = -Math.PI / 2;
+        ground.position.y = .55;
+        group.add(ground);
+        // 芦苇、灌木、石头全放到岸圈之外：落在水半径以内就是长在河水里，
+        // 截图里那丛"飘在天上"的绿球就是这么来的。
+        var reed = instanced(new THREE.ConeGeometry(.12, 3.4, 5), material(0x7fb86a, .85), [
+            [-12.0, .62, -20.0, 0, 0, .1, 1], [-4.0, .66, -24.0, 0, 0, -.08, 1.3], [5.0, .60, -23.5, 0, .4, .06, .95],
+            [14.0, .64, -20.0, 0, .2, -.12, 1.2], [21.0, .58, -10.0, 0, .9, .1, .9], [23.0, .62, 3.0, 0, 1.4, -.07, 1.2],
+            [-22.5, .60, -8.0, 0, 1.8, .14, 1.0], [-18.0, .64, 14.0, 0, -.6, -.11, 1.1],
+            [16.5, .58, 16.5, 0, -.2, .09, 1.05], [-8.0, .62, 24.0, 0, 1.1, -.1, .95],
+            [-24.0, .60, 4.0, 0, .5, .12, 1.1], [24.5, .62, -4.0, 0, -.9, -.09, 1.0]
+        ]);
+        if (reed) group.add(reed);
+        var bush = new THREE.Mesh(new THREE.SphereGeometry(3.2, 14, 10), material(0x4d7a44, .95));
+        bush.position.set(-16.0, 1.4, -25.0);
+        bush.scale.set(1.7, .8, 1);
+        group.add(bush);
+        var rock = new THREE.Mesh(new THREE.DodecahedronGeometry(1.9, 0), material(0x8d97a8, .8));
+        rock.position.set(18.0, 1.0, -24.0);
+        rock.scale.set(1.3, .7, 1.1);
+        group.add(rock);
+        return group;
+    }
+
+    function bobber() {
+        var group = new THREE.Group();
+        var float = new THREE.Mesh(new THREE.SphereGeometry(.12, 16, 12),
+            material(0xff5a52, .45, { emissive: 0x8c1f1f, emissiveIntensity: .3 }));
+        float.position.y = .07;
+        group.add(float);
+        var tail = new THREE.Mesh(new THREE.SphereGeometry(.09, 14, 10), material(0xfffaf2, .5));
+        tail.position.y = -.05;
+        group.add(tail);
+        var stem = new THREE.Mesh(new THREE.CylinderGeometry(.02, .02, .26, 6),
+            material(0xfff3b0, .5, { emissive: 0xb08f2a, emissiveIntensity: .35 }));
+        stem.position.y = .27;
+        group.add(stem);
+        return group;
+    }
+
+    /**
+     * 鱼身分三段挂：头、身、尾各有各的枢轴，各转一点点就是摆尾游动；整只一起转只会像一块木头在摆。
+     * 相位错开（头→身→尾依次滞后）是 KuroCat 那条泳波的形状，尾鳍的摆幅最大、头部最小。
+     */
+    function fishFor(id) {
+        var spec = SPECIES[id] || SPECIES[1];
+        var L = spec.length;
+        var group = new THREE.Group();
+        var head = new THREE.Group(), body = new THREE.Group(), tailP = new THREE.Group();
+        head.position.x = L * .30;
+        tailP.position.x = -L * .32;
+        group.add(head, body, tailP);
+
+        var trunk = new THREE.Mesh(new THREE.SphereGeometry(.5, 18, 14), material(spec.body, .42));
+        trunk.scale.set(L * .70, L * .44, L * .28);
+        body.add(trunk);
+        var belly = new THREE.Mesh(new THREE.SphereGeometry(.5, 16, 12), material(spec.belly, .4));
+        belly.scale.set(L * .60, L * .30, L * .21);
+        belly.position.set(-L * .04, -L * .11, 0);
+        body.add(belly);
+        var snout = new THREE.Mesh(new THREE.SphereGeometry(.5, 14, 10), material(spec.body, .42));
+        snout.scale.set(L * .26, L * .30, L * .22);
+        snout.position.x = L * .16;
+        head.add(snout);
+        var dorsal = new THREE.Mesh(new THREE.ConeGeometry(L * .18, L * .26, 3),
+            material(spec.fin, .5, { side: THREE.DoubleSide }));
+        dorsal.position.set(-L * .06, L * .28, 0);
+        dorsal.scale.set(1, 1, .35);
+        body.add(dorsal);
+        var fin = new THREE.Mesh(new THREE.ConeGeometry(L * .24, L * .40, 3),
+            material(spec.fin, .5, { side: THREE.DoubleSide }));
+        fin.rotation.z = Math.PI / 2;
+        fin.position.x = -L * .24;
+        fin.scale.set(1, .5, 1);
+        tailP.add(fin);
+        if (spec.stripes) for (var i = 0; i < 3; i++) {
+            var band = new THREE.Mesh(new THREE.BoxGeometry(L * .06, L * .42, L * .3), material(spec.fin, .5));
+            band.position.set(L * (.10 - i * .17), 0, 0);
+            body.add(band);
+        }
+        if (spec.patches) [[.10, .1], [-.10, -.12], [-.26, .06]].forEach(function (spot) {
+            var patch = new THREE.Mesh(new THREE.SphereGeometry(L * .13, 10, 8), material(0xfff8f2, .4));
+            patch.position.set(spot[0], spot[1] * .3, L * .19);
+            patch.scale.set(1, .7, .3);
+            body.add(patch);
+        });
+        var eye = new THREE.Mesh(new THREE.SphereGeometry(L * .05, 8, 8), material(0x2b2b33, .3));
+        eye.position.set(L * .30, L * .06, L * .12);
+        head.add(eye);
+        // 挂钩点记在头部前缘，鱼线要连到这里而不是鱼身中心，否则线会插进鱼嘴前面。
+        group.userData.mouth = new THREE.Vector3(L * .46, L * .02, 0);
+        group.userData.parts = { head: head, body: body, tail: tailP, length: L };
+        return group;
+    }
+
+    /**
+     * 塘里常驻巡游的鱼。以前整片水只有"被钓上来那一条"，水面一片死寂——
+     * 孩子看不出这是个有鱼的塘，钓鱼就没有目标感（用户原话："池塘中看不到鱼儿游动"）。
+     *
+     * 三件事都是被几何逼出来的，不是审美选择：
+     * 1) 鱼必须贴在水面**之上**。水是 90% 不透明的透明体，而透明通道永远在不透明物体之后画，
+     *    把鱼放到水面下就是蒙一成蓝——实测只剩一成亮度，等于没有。
+     * 2) 巡游半径有下限：船壳在吃水那一格的轮廓比舷沿窄得多（平底断面把最宽处推到了舷沿），
+     *    鱼要从船底穿过去而不是从船帮里穿出来。
+     * 3) 半径还有上限：浮层那片水外圈是渐隐的，游出去就变成"鱼浮在桌面上"。
+     *
+     * 身长按目标长度反推缩放，不用物种表的原始长度：表里最大 0.88，
+     * 在半径 11 的浮层机位下只剩几个像素，"看得见"和"读得出在游"是两回事。
+     */
+    function fishSchool(plan, ridesWave) {
+        var root = new THREE.Group();
+        root.name = 'school';
+        var items = plan.map(function (p) {
+            var node = fishFor(p.id);
+            node.scale.setScalar(p.len / (SPECIES[p.id] || SPECIES[1]).length);
+            // 位置与朝向挂在外层枢轴上，鱼身自己只负责侧倾：转弯时身子往里压一点，
+            // 不压就是一张平移的剪纸。两层分开是因为 Euler 的 XYZ 顺序里 x 是最外层，
+            // 写在同一层上"侧倾"会变成绕世界轴翻跟头。
+            var pivot = new THREE.Object3D();
+            pivot.add(node);
+            root.add(pivot);
+            return { pivot: pivot, node: node, parts: node.userData.parts, len: p.len,
+                // 鱼身半高＝.22·len（trunk 是半径 .5 的球按 L*.44 压出来的）。
+                // 抬这么高让肚皮刚好贴在水面上：水是 90% 不透明的，鱼身沉下去的那半截只剩一成亮度，
+                // 看上去不是"在水里游"而是"被切掉了下半身"。
+                lift: .22 * p.len + .01,
+                rx: p.rx, rz: p.rz, cx: p.cx || 0, cz: p.cz || 0,
+                speed: p.speed, phase: p.phase, wob: p.wob || 0 };
+        });
+        return {
+            group: root,
+            items: items,
+            step: function (dt, now) {
+                for (var i = 0; i < items.length; i++) {
+                    var f = items[i];
+                    f.phase += dt * f.speed;
+                    var r = 1 + Math.sin(now * .55 + f.phase * 1.7) * f.wob;
+                    var x = f.cx + Math.cos(f.phase) * f.rx * r, z = f.cz + Math.sin(f.phase) * f.rz * r;
+                    // 整屏那档水面在逐帧起伏，鱼得跟着同一次起伏走；浮层那片水是平的，
+                    // 只能给一点自己的小浮动，否则鱼会浮在水面上方两寸。
+                    var ride = ridesWave ? waveAt(x, z, now) * .85 : Math.sin(now * 1.7 + f.phase * 2) * .018;
+                    // 只夹负半边：浪尖把鱼抬起来正是要的效果，波谷把鱼腹压到水面以下不是——
+                    // 下去那一截立刻被 90% 不透明的水吞掉九成亮度，看着像鱼被切成了两半。
+                    if (ride < -.006) ride = -.006;
+                    f.pivot.position.set(x, WATER_Y + f.lift + ride, z);
+                    var s = f.speed >= 0 ? 1 : -1;
+                    // 局部 +x 是鱼嘴。绕 Y 转 φ 之后 +x 落在 (cos φ, -sin φ)，
+                    // 要和速度方向 (-sin θ·s, cos θ·s) 对齐，就得 φ = atan2(-vz, vx)。
+                    f.pivot.rotation.y = Math.atan2(-Math.cos(f.phase) * s, Math.sin(f.phase) * s);
+                    var w = now * (4.6 + Math.abs(f.speed) * 2.2) + f.phase * 3;
+                    f.parts.head.rotation.y = Math.sin(w) * .07;
+                    f.parts.body.rotation.y = Math.sin(w - .7) * .13;
+                    f.parts.tail.rotation.y = Math.sin(w - 1.5) * .26;
+                    f.node.rotation.x = Math.sin(f.phase * 2) * .07 * s;
+                }
+            }
+        };
+    }
+
+    /**
+     * 竿身分三节串联。整体转一个角度只说得出"举竿"，说不出"吃不住力弯下去"——
+     * 而中鱼那一刻竿稍弯成弓，正是"有东西在另一头"的全部视觉证据。
+     */
+    function rod() {
+        var group = new THREE.Group();
+        var grip = new THREE.Mesh(new THREE.CylinderGeometry(.05, .06, .40, 10), material(0x3a2f2a, .7));
+        grip.position.y = .20;
+        group.add(grip);
+        var segs = [], parent = group;
+        [[.046, .034, .95], [.034, .024, .85], [.024, .013, .72]].forEach(function (d, i) {
+            var pivot = new THREE.Group();
+            // 每节挂在前一节的末端：偏移只能写"上一节多长"，写累计高度会把竿拆成三截悬空。
+            pivot.position.y = i ? segs[i - 1].userData.len : .40;
+            var mesh = new THREE.Mesh(new THREE.CylinderGeometry(d[1], d[0], d[2], 8), material(0xc86a3a, .45));
+            mesh.position.y = d[2] / 2;
+            pivot.add(mesh);
+            pivot.userData.len = d[2];
+            parent.add(pivot);
+            parent = pivot;
+            segs.push(pivot);
+        });
+        var tip = new THREE.Mesh(new THREE.SphereGeometry(.032, 8, 8),
+            material(0xffd166, .4, { emissive: 0x99701f, emissiveIntensity: .4 }));
+        // 梢头球要挂在最后一节的**末端**：写成 .02 就落在第三节根部，鱼线从竿子中间出发，
+        // 上面那半截就成了悬空的一根棍——截图里"竿断了"就是这么来的。
+        tip.position.y = segs[segs.length - 1].userData.len;
+        parent.add(tip);
+        group.userData.tip = tip;
+        group.userData.segs = segs;
+        return group;
+    }
+
+    /**
+     * 粒子池：水花与星点两套参数共用一个实现。r147 的 PointsMaterial 给不了逐点透明度，
+     * 所以"死掉"的粒子是沉到 -60 停着，不是变透明——镜头仰角看不到那里，等价于隐藏。
+     */
+    function particles(capacity, color, size, additive) {
+        var pos = new Float32Array(capacity * 3);
+        var vel = new Float32Array(capacity * 3);
+        var left = new Float32Array(capacity);
+        for (var i = 0; i < capacity; i++) pos[i * 3 + 1] = -60;
+        var geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+        var map = dotTexture();
+        var mesh = new THREE.Points(geo, new THREE.PointsMaterial({
+            color: color, size: size, map: map, transparent: true, depthWrite: false,
+            blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending
+        }));
+        mesh.frustumCulled = false;
+        var cursor = 0;
+        return {
+            mesh: mesh,
+            emit: function (count, at, up, spread, life, speed) {
+                for (var n = 0; n < count; n++) {
+                    var i = cursor++ % capacity, k = i * 3;
+                    pos[k] = at.x + (Math.random() - .5) * .10;
+                    pos[k + 1] = at.y;
+                    pos[k + 2] = at.z + (Math.random() - .5) * .10;
+                    vel[k] = (Math.random() - .5) * spread;
+                    vel[k + 1] = up * (.55 + Math.random() * .45) * speed;
+                    vel[k + 2] = (Math.random() - .5) * spread;
+                    left[i] = life * (.7 + Math.random() * .6);
+                }
+            },
+            step: function (dt, gravity, floorY) {
+                var moved = false;
+                for (var i = 0; i < capacity; i++) {
+                    if (left[i] <= 0) continue;
+                    left[i] -= dt;
+                    var k = i * 3;
+                    if (left[i] <= 0) { pos[k + 1] = -60; moved = true; continue; }
+                    vel[k + 1] -= gravity * dt;
+                    pos[k] += vel[k] * dt;
+                    pos[k + 1] += vel[k + 1] * dt;
+                    pos[k + 2] += vel[k + 2] * dt;
+                    if (pos[k + 1] < floorY) { vel[k + 1] *= -.32; pos[k + 1] = floorY; }
+                    moved = true;
+                }
+                if (moved) geo.attributes.position.needsUpdate = true;
+            }
+        };
+    }
+
+    /**
+     * `isOverlay` 是给桌面陪伴那一格用的：浮层是透明窗口，堤岸、睡莲、波纹三样一并关掉——
+     * 留着任何一样，桌面上就是一块盖住壁纸的板。
+     *
+     * 水不能整个关。12-11 那张浮层截图里船成了一只脸盆：水面一撤，船在水线以下那半截壳
+     * 就全露出来了，而用户给的口径本来就是"水面到船底就没有了"。所以这一档留一片
+     * 刚好托住船身、浮漂和鱼道的水洼（半径 5.2，实色核心 4.26 罩住 3.56 的浮漂），
+     * 外圈仍是透明的桌面。
+     * 浪照 `waveAt` 算，船和漂还得晃；只是这片水不逐帧挪顶点——桌面陪伴是常驻的。
+     */
+    function build(camera, softGL, isOverlay) {
+        var THREE_ = THREE;
+        var overlay = !!isOverlay;
+        var group = new THREE.Group();
+        var map = waveTexture(), bump = bumpTexture();
+        // 小片水里再铺 4 格，浪就细成马赛克了；水洼按 1.4 铺，一格约三个身位。
+        if (map) map.repeat.set(overlay ? 1.4 : 4, overlay ? 1.4 : 4);
+        // 法线层比颜色层铺得稀，且往反方向走：两层错拍才 break 得出高光，同拍等于只换了张图在动。
+        if (bump) bump.repeat.set(2.4, 2.4);
+        // 水是一片收得住的河湾：半径 23，外沿正好被 22 的岸壁压住，不留"水延伸到天边"那一格。
+        // 顶点数按画质档分：软件光栅那台机上，逐帧挪顶点是纯 CPU 活，砍一半。
+        // 浮层那一片只到船底外一圈：一格整条河会在方窗里铺满，那正是"板"的来源。
+        var waterGeo = overlay ? waterDisc(PUDDLE_R, 1, 44)
+            : waterDisc(WATER_R, softGL ? 12 : 22, softGL ? 40 : 72);
+        var waterMat = new THREE.MeshStandardMaterial({
+            color: 0x2f86bd, roughness: .16, metalness: .18, map: map, bumpMap: bump, bumpScale: .16,
+            transparent: true, opacity: .9, alphaMap: overlay ? fadeTexture(PUDDLE_CORE) : null
+        });
+        if (overlay) {
+            // alphaMap 和 map 共用一条 vUv，而 vUv 是被 map 的 repeat/offset 变换过的——
+            // step() 每帧还在滚 offset，收边渐变就跟着滚屏平铺：一片水洼碎成几块蓝斑，
+            // 斑与斑之间的白缝正好把鱼和浮漂留在"桌面"上（12-12 截图实测三块蓝斑）。
+            // 收边必须钉在几何 uv 上：另开一条 varying 传未变换的 uv，只给 alphaMap 采样。
+            waterMat.onBeforeCompile = function (sh) {
+                sh.vertexShader = 'varying vec2 vUvRaw;\n' + sh.vertexShader
+                    .replace('#include <begin_vertex>', 'vUvRaw = uv;\n#include <begin_vertex>');
+                sh.fragmentShader = 'varying vec2 vUvRaw;\n' + sh.fragmentShader
+                    .replace('#include <alphamap_fragment>',
+                        '#ifdef USE_ALPHAMAP\n\tdiffuseColor.a *= texture2D( alphaMap, vUvRaw ).g;\n#endif');
+            };
+        }
+        var water = new THREE.Mesh(waterGeo, waterMat);
+        water.position.y = WATER_Y;
+        water.name = 'water';
+        // 顶点每帧都在动，包围球还是建网时那个——不关掉裁剪，浪打到边界会被整块剔掉。
+        water.frustumCulled = false;
+        /*
+         * 水面是半透明的，谁先画就决定谁能透出来：透明物体按到相机的距离排序，
+         * 而波纹和浮漂就在船那一圈，比水面中心还远一点，于是默认顺序是"波纹先画、水面盖上去"——
+         * 截图里一圈波纹都看不见就是这么来的。显式压住顺序，别指望排序碰巧对。
+         */
+        water.renderOrder = -1;
+        group.add(water);
+        var bank = shore();
+        bank.visible = !overlay;
+        group.add(bank);
+
+        var cradle = new THREE.Group();
+        group.add(cradle);
+        var shell = boat();
+        // 船要装得下半径 1 的身子：上一版 .78 号船比宠物还窄，狐狸的肚子直接盖过舷沿。
+        shell.scale.setScalar(BOAT_SCALE);
+        cradle.add(shell);
+
+        /**
+         * 常驻巡游的鱼。这些 cx/cz/rx/rz 不是算出来的，是从实测鱼道表里挑的
+         * （tmp/lane-search.cjs → tmp/lane-out6.txt）。判据是鱼身真实包围盒的九个点
+         * （八角＋中心，只查角会漏掉「鱼比船宽、横着骑在船上」）逐帧投影：
+         * |NDC|≤.88、不撞船壳、不撞桨、不出水洼，且按 wob 呼吸的最大档 ±5% 一起算——
+         * 所以下面每条都写 wob .03/.04，运行时的鱼一定待在搜出来的那条道里面。
+         * 目标函数是「鱼心在屏幕上一圈走多远」，不是椭圆面积：用户要的是看得见鱼在游。
+         *
+         * 「绕船一圈」的同心椭圆这条路已经量死了：船壳往上外飘，水面那档就占掉 x ±1.07、
+         * 舷沿那档 ±1.96，z 占 ±2.98；浮层可用水洼半径只有 3.45，环根本套不进去。
+         * 所以改成扁长的鱼道 + 偏到空水那侧的圆心，一片水域只放一条。
+         *
+         * 上一版（out4）那张表是拿一个坏掉的船壳判据量的：它按「鱼顶＝枢轴＋.22·len」
+         * 取一条高度带去筛船壳，而鱼身其实不对称（背鳍尾巴翘到 +.41·len、鳍只到 -.26·len），
+         * len ≥.75 的鱼整条身子都被高度过滤器筛到带外，撞船判定完全失明——报出来的
+         * 「干净鱼道」运行时照样穿船。换成按 (z,y) 逐格查的船壳包络之后，浮层可行道
+         * 从 1446 条掉到 607 条，左前和正后两片直接一条不剩，整屏 1.10 大鱼只剩 388 条。
+         *
+         * out5 那张表还漏了一件事：它拿**静止姿态**的鱼身盒当探针，可运行时的鱼在摆——
+         * 头 ±.07、身 ±.13、尾 ±.26 rad 串起来，加上 node.rotation.x ±.07，尾巴扫出去的
+         * 那截比静止盒宽出一成（len .50 半宽 .12→.167，len 1.10 .264→.366）。
+         * 真鱼验收器就是这么抓出浮层那条 cx 2.6 rx .75 的道的：搜索器说干净，
+         * 跑起来尾巴插进舷沿 8 个点。out6 改成按 81 种摆姿的并集盒量，浮层可行道
+         * 再掉到 561/501/326/261/111/62/25（len .30→1.10），整屏掉到 6946…219。
+         * 每条后面注的就是这张表里实测的一圈屏幕位移、|NDC| 峰值与最远半径。
+         *
+         * 12-12 池塘从 5.2 收到 4.6、机位跟着拉到 16.5（见 PUDDLE_R 与 overlayFraming）之后，
+         * 浮层这三条按新数重量过一遍：右舷那条 rz 3.05→2.25（最远 4.10 掉到 3.59，回到实色核心 3.77 里），
+         * 船头左前那条 speed -.30→-.50。机位拉远把屏幕位移一起缩小（同一条道实测从 .65 掉到 .178），
+         * 正好压在「看得见在动」那条 0.18 硬线下面；靠加快巡游把它挣回 .30，而不是放大鱼道——
+         * 放大就会再出核心。下面注的走/|NDC|/最远是这一版机位下的实测值，不是 out6 那张表的原值。
+         */
+        var schoolPlan = overlay ? [
+            { id: 3, len: .50, cx: 2.6, cz: .1, rx: .60, rz: 2.25, speed: .38, phase: .6, wob: .03 },    // 右舷长月牙，尾端扫过船头前那条唯一挡不住的水 走 .47 |NDC|.54 最远 3.59
+            { id: 1, len: .30, cx: -1.6, cz: 2.5, rx: .30, rz: .80, speed: -.50, phase: 2.4, wob: .03 }, // 船头左前小圈（最小的那条放在最亮的那片水上） 走 .30 |NDC|.41 最远 3.67
+            { id: 2, len: .40, cx: -2.4, cz: -1.4, rx: .60, rz: .95, speed: .34, phase: 4.3, wob: .03 }  // 左舷（和右舷那条错开半边画面） 走 .25 |NDC|.44 最远 3.50
+        ] : [
+            { id: 4, len: 1.10, cx: 1.6, cz: 4.2, rx: .75, rz: .80, speed: .30, phase: 0, wob: .04 },    // 近右（离镜头最近＝最大，压在画面正中） 走 1.33 |NDC|.80 最远 5.33
+            { id: 2, len: .75, cx: 2.4, cz: -3.6, rx: 1.20, rz: .80, speed: -.34, phase: 1.3, wob: .04 }, // 远右横扫 走 1.29 |NDC|.76 最远 5.34
+            { id: 1, len: .60, cx: -1.2, cz: -4.2, rx: .90, rz: .95, speed: .38, phase: 2.6, wob: .04 },  // 远左 走 .96 |NDC|.86 最远 5.36
+            { id: 2, len: .40, cx: -.6, cz: 3.9, rx: .30, rz: .80, speed: -.42, phase: 3.9, wob: .04 },   // 船头左 走 .62 |NDC|.87 最远 4.78
+            { id: 1, len: .30, cx: 1.6, cz: 3.6, rx: 1.05, rz: 1.40, speed: .46, phase: 5.1, wob: .04 }   // 船头右长巡（小鱼里走得最远的一条） 走 1.82 |NDC|.71 最远 5.36
+        ];
+        var school = fishSchool(schoolPlan, !overlay);
+        group.add(school.group);
+
+        var pads = instanced(new THREE.CylinderGeometry(.5, .5, .04, 12), material(0x4fae6a, .8), [
+            [-7.2, WATER_Y + .03, 4.6, 0, .4, 0, 1], [8.4, WATER_Y + .03, 6.2, 0, 1.2, 0, 1.4],
+            [4.2, WATER_Y + .03, -7.6, 0, 2.1, 0, .9], [-9.6, WATER_Y + .03, -2.4, 0, .9, 0, 1.15],
+            [10.8, WATER_Y + .03, -8.4, 0, .3, 0, 1.2]
+        ]);
+        if (pads) {
+            pads.visible = !overlay;
+            group.add(pads);
+        }
+
+        var bobberNode = bobber();
+        bobberNode.position.set(BOBBER_AT[0], WATER_Y, BOBBER_AT[2]);
+        bobberNode.visible = false;
+        group.add(bobberNode);
+
+        /**
+         * 鱼线画成"面"而不是 THREE.Line：r147 的 LineBasicMaterial.linewidth 在所有
+         * ANGLE 后端上都被忽略，恒为 1 设备像素，而内嵌那一格按 3 倍采样——线就等于看不见，
+         * 可"被钓起来"这件事全靠这条线说清楚。所以按段展成朝向相机的窄带。
+         */
+        var LINE_HALF_W = .016;
+        var ribbon = new Float32Array(LINE_SEGMENTS * 2 * 3);
+        var lineGeometry = new THREE.BufferGeometry();
+        lineGeometry.setAttribute('position', new THREE.BufferAttribute(ribbon, 3));
+        var faces = [];
+        for (var f = 0; f < LINE_SEGMENTS - 1; f++) {
+            var v = f * 2;
+            faces.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
+        }
+        lineGeometry.setIndex(faces);
+        var line = new THREE.Mesh(lineGeometry, new THREE.MeshBasicMaterial({
+            color: 0xf7feff, transparent: true, opacity: .92, depthWrite: false,
+            side: THREE.DoubleSide, toneMapped: false
+        }));
+        line.frustumCulled = false;
+        line.visible = false;
+        group.add(line);
+
+        var ripples = [];
+        var ringMap = ringTexture();
+        for (var r = 0; r < 4; r++) {
+            var ring = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({
+                map: ringMap, transparent: true, depthWrite: false, opacity: 0
+            }));
+            ring.rotation.x = -Math.PI / 2;
+            ring.visible = !overlay;
+            ring.position.set(0, WATER_Y + .03, 0);
+            ring.renderOrder = 1;
+            group.add(ring);
+            ripples.push({ mesh: ring, radius: 0, alpha: 0 });
+        }
+
+        var spray = particles(40, 0xd9f5ff, .10, false);
+        var spark = particles(24, 0xffd166, .13, true);
+        spray.mesh.renderOrder = 2;
+        spark.mesh.renderOrder = 2;
+        group.add(spray.mesh);
+        group.add(spark.mesh);
+
+        var fish = null, fishId = 0;
+        var fishGroup = new THREE.Group();
+        fishGroup.position.set(LIFT_AT[0], LIFT_AT[1], LIFT_AT[2]);
+        fishGroup.visible = false;
+        group.add(fishGroup);
+
+        var rodNode = rod();
+        rodNode.visible = false;
+        var tipNode = rodNode.userData.tip;
+        var segs = rodNode.userData.segs;
+        var BEND = [.24, .30, .34];
+
+        var state = { phase: 'idle', phaseAt: 0, sag: .5, biteNudge: 0, ticks: 0, pull: 0 };
+        var anchor = new THREE_.Vector3();
+        var world = new THREE_.Vector3();
+        var bobAt = new THREE_.Vector3(BOBBER_AT[0], WATER_Y, BOBBER_AT[2]);
+        var fishAt = new THREE_.Vector3();
+        var camPos = new THREE_.Vector3();
+        var pts = [], seg = new THREE_.Vector3(), side = new THREE_.Vector3(), tan = new THREE_.Vector3();
+        for (var p = 0; p < LINE_SEGMENTS; p++) pts.push(new THREE_.Vector3());
+        var flopPhase = 0, burstPhase = 0, archPhase = 0, drip = 0, archArmed = true, fishPeak = 0;
+        var pendPhase = 0, pendAmp = 1, teaseNudge = 0;
+        /*
+         * 抱鱼那半段（12-12 照 KuroCat 补的）：鱼挂在竿尖下甩了一会儿之后，被撸进怀里抱着扑腾。
+         * 对方是"0.45 秒抛物线从浮漂飞进胸口再合抱"，我们前半段保留挂竿（那一下离水的因果
+         * 靠竿、线、鱼三样连成一条线讲清楚），后半段才换手。
+         * `hugU`：-1＝还没到点；0..1＝正在飞进怀里；1 之后就是抱住了。
+         * 没挂上身体节点（宿主没传）时整段跳过，鱼就一直挂在竿尖下——那是改动前的行为。
+         */
+        var bodyNode = null, hugU = -1;
+        var hugFrom = new THREE_.Vector3(), hugTo = new THREE_.Vector3(), hugTmp = new THREE_.Vector3();
+
+        function ripple(at) {
+            // 没有水面就不许起波纹：那四圈是贴在浪面上的平面，水一关它们就悬在空气里。
+            if (overlay) return;
+            var free = ripples.filter(function (i) { return i.alpha <= 0; })[0] || ripples[0];
+            free.radius = .12;
+            free.alpha = 1;
+            free.origin = at.clone();
+        }
+
+        function setPhase(kind) {
+            state.phase = kind;
+            teaseNudge = 0;
+            rodNode.visible = kind !== 'idle';
+            var onWater = kind === 'wait' || kind === 'bite' || kind === 'reel';
+            bobberNode.visible = onWater;
+            // 起鱼那一格线不能消失：线从竿尖连到鱼嘴，"被钓起来"这件事全靠这条线说清楚。
+            line.visible = onWater || kind === 'show';
+            if (kind !== 'show') fishGroup.visible = false;
+            state.ticks = 0;
+            if (kind === 'reel' || kind === 'miss') state.pull = 0;
+            if (kind === 'show') {
+                bobberNode.visible = false;
+                fishGroup.visible = !!fish;
+                hugU = -1;
+                flopPhase = 0;
+                burstPhase = 0;
+                archPhase = 0;
+                archArmed = true;
+                fishPeak = 0;
+                // 钟摆从最大幅起：中鱼那一甩是这段动作里唯一的"力气"，
+                // 相位也从 0 起，第一帧就在往外走，不是先静止半秒再晃。
+                pendPhase = 0;
+                pendAmp = 1;
+            }
+            // 一次入水给三圈错拍的同心波，而不是一个会呼吸的圆盘：单圈读不出"溅开"。
+            if (kind === 'splash' || kind === 'bite' || kind === 'show' || kind === 'miss') {
+                ripples.forEach(function (item, index) {
+                    item.radius = .12 + index * .30;
+                    item.alpha = 1 - index * .26;
+                    item.origin = bobAt.clone();
+                });
+            }
+            if (kind === 'splash') spray.emit(16, bobAt, 1.35, 1.0, .55, 1);
+            if (kind === 'bite') spray.emit(9, bobAt, 1.0, .8, .5, 1);
+            if (kind === 'miss') spray.emit(11, bobAt, 1.1, 1.1, .5, 1);
+            if (kind === 'show') spray.emit(13, bobAt, 1.5, 1.2, .6, 1);
+        }
+
+        function showFish(id) {
+            if (fish && fishId !== id) fishGroup.remove(fish);
+            if (!fish) fishGroup.add(fish = fishFor(id));
+            fishId = id;
+            fishGroup.visible = true;
+        }
+
+        /**
+         * 逗漂那一下：浮漂被指头点得往下一沉、自己弹回来，配一圈涟漪。
+         *
+         * 它**不改 `state.phase`**——这是故意的。咬没咬钩、什么时候咬，判据全在安卓那台机器里
+         * （`FishingMachine.tease`），素材这边只负责把"我点了一下"画出来。要是这里顺手把相位改了，
+         * 画面和账本就成了两套时序，孩子按到的那一下和账上那一竿就对不上了。
+         * 漂还没下水（`cast`/`splash` 段）时点它不算逗，返回 false 让宿主自己决定要不要出声。
+         */
+        function nudge() {
+            if (!bobberNode.visible) return false;
+            teaseNudge = .17;
+            ripple(bobAt);
+            spray.emit(4, bobAt, .55, .7, .45, 1);
+            return true;
+        }
+
+        /**
+         * 竿的朝向。**正数 = 往身前（镜头这一侧）倾**，负数就是背到身后去——
+         * 之前整组都是负数，加上浮漂又在船尾，看着就是"把竿夹在背后钓鱼"。
+         */
+        function rodAngle(elapsed) {
+            switch (state.phase) {
+                case 'cast': return -1.1 + Math.min(1, elapsed / .42) * 1.75;
+                case 'wait': return .55 + Math.sin(elapsed * 2.2) * .03;
+                case 'bite': return .66 + Math.sin(elapsed * 17) * .1;
+                case 'reel': return .46 + Math.min(1, elapsed / .9) * .26;
+                case 'show': return .38 + Math.sin(elapsed * 4.5) * .05;
+                case 'miss': return .3 + Math.sin(elapsed * 9) * .14;
+                default: return .2;
+            }
+        }
+
+        /**
+         * 竿身的弯曲量。KuroCat 的做法是"受力才弯、弯量钳在非负"，我们按相位给载荷：
+         * 咬钩与收线时最弯，收线那一格还要跟着齿距一紧一松——竿稍的抖动就是"拉嘎"的视觉那一份。
+         */
+        function rodBend(elapsed) {
+            var tickMs = state.phase === 'miss' ? TICK_MS_EMPTY : TICK_MS_WITH_FISH;
+            var f = (elapsed * 1000 % tickMs) / tickMs;
+            var ratchet = Math.pow(1 - f, 2.2);
+            switch (state.phase) {
+                case 'wait': return .05 + Math.sin(elapsed * 1.6) * .02;
+                case 'bite': return .34 + Math.abs(Math.sin(elapsed * 13)) * .22;
+                case 'reel': return .30 + ratchet * .42;
+                case 'show': return Math.max(.18, .52 - elapsed * .5);
+                case 'miss': return .08 + ratchet * .14;
+                case 'cast': return .10 + Math.min(1, elapsed / .3) * .18;
+                default: return 0;
+            }
+        }
+
+        /** 线的一段端点：另一端要么是浮漂，要么是鱼嘴（世界坐标，随船一起晃）。 */
+        function lineEnd(out) {
+            if (state.phase === 'show' && fish) {
+                group.updateMatrixWorld(true);
+                out.copy(fish.userData.mouth).applyMatrix4(fish.matrixWorld);
+                return out;
+            }
+            out.copy(bobAt);
+            return out;
+        }
+
+        function drawLine(from, to, sag) {
+            for (var i = 0; i < LINE_SEGMENTS; i++) {
+                var u = i / (LINE_SEGMENTS - 1);
+                pts[i].lerpVectors(from, to, u);
+                pts[i].y -= Math.sin(Math.PI * u) * sag;
+            }
+            if (camera && camera.position) camPos.copy(camera.position);
+            else camPos.set(0, 2, 9);
+            for (var i = 0; i < LINE_SEGMENTS; i++) {
+                tan.subVectors(pts[Math.min(LINE_SEGMENTS - 1, i + 1)], pts[Math.max(0, i - 1)]);
+                side.crossVectors(tan, seg.subVectors(camPos, pts[i]));
+                var len = side.length();
+                if (len < 1e-6) { side.set(1, 0, 0); len = 1; }
+                side.multiplyScalar(LINE_HALF_W / len);
+                var k = i * 6;
+                ribbon[k] = pts[i].x + side.x; ribbon[k + 1] = pts[i].y + side.y; ribbon[k + 2] = pts[i].z + side.z;
+                ribbon[k + 3] = pts[i].x - side.x; ribbon[k + 4] = pts[i].y - side.y; ribbon[k + 5] = pts[i].z - side.z;
+            }
+            lineGeometry.attributes.position.needsUpdate = true;
+        }
+
+        var now = 0;
+        var lastTick = -1;
+        /*
+         * 竿弯不是查表直接赋值，是**弹簧追表里的目标值**（照 KuroCat 的做法）。
+         * 直接赋值的话 `wait → bite` 那一帧弯量从 .05 跳到 .34+，竿看着像被人掰了一下；
+         * 弹簧给的是"受力才弯、卸力才弹回去"，那半秒的余振就是鱼拽线的手感。
+         * 刚度 210 / 阻尼 19 是试出来的：再软竿稍跟不上咬钩那几下，再硬就退化成直接赋值。
+         * 步长钳在 1/30：宿主切后台再回来会喂一个很大的 dt，显式积分在那一步直接发散。
+         */
+        var bendNow = 0, bendVel = 0;
+        var BEND_K = 210, BEND_D = 19;
+
+        function springBend(target, dt) {
+            var h = dt > 1 / 30 ? 1 / 30 : dt;
+            bendVel += ((target - bendNow) * BEND_K - bendVel * BEND_D) * h;
+            bendNow += bendVel * h;
+            if (bendNow < 0) { bendNow = 0; if (bendVel < 0) bendVel = 0; }
+            return bendNow;
+        }
+
+        /**
+         * 逐帧把高度场写进顶点，同时把梯度换成法线。
+         * 法线这步不能省：只挪顶点不改法线，光照还是按"一张水平面"算，
+         * 水面就仍然是一块在动的哑光塑料布，看不出浪尖和波谷。
+         */
+        function swell(t) {
+            // 浮层没有可见水面，逐帧挪顶点＋重算法线就是白干：桌面陪伴是常驻的，
+            // 这一档省下的每一毫秒都是每小时都在付的。船和漂照 waveAt 采同一函数，照样晃。
+            if (overlay) return;
+            var p = waterGeo.attributes.position.array, n = waterGeo.attributes.normal.array;
+            for (var i = 0; i < p.length; i += 3) {
+                var w = waveFull(p[i], p[i + 2], t);
+                p[i + 1] = w.h;
+                var inv = 1 / Math.sqrt(w.dx * w.dx + 1 + w.dz * w.dz);
+                n[i] = -w.dx * inv;
+                n[i + 1] = inv;
+                n[i + 2] = -w.dz * inv;
+            }
+            waterGeo.attributes.position.needsUpdate = true;
+            waterGeo.attributes.normal.needsUpdate = true;
+        }
+
+        function step(dt, nowSeconds, phaseElapsed) {
+            now = nowSeconds;
+            var el = phaseElapsed || 0;
+            swell(nowSeconds);
+            if (map) {
+                map.offset.y -= dt * .055;
+                map.offset.x += dt * .012;
+            }
+            if (bump) {
+                bump.offset.y += dt * .031;
+                bump.offset.x += dt * .026;
+            }
+            // 塘里的鱼两档都在游：浮层那片水不逐帧挪顶点，可鱼照样要动——
+            // 用户指出的就是"池塘中看不到鱼儿游动"，静止的塘面才是那条缺陷本身。
+            school.step(dt, nowSeconds);
+
+            // 船浮在同一张水面高度场上：升沉取船心处的读数，横摇纵摇取船宽两端的斜率。
+            // 斜率比独立正弦实在——船会顺着浪的走向翻，而不是自己按节拍摇。
+            var slope = 1 / 3.4;
+            cradle.position.y = waveAt(0, 0, nowSeconds) * .85;
+            cradle.rotation.z = -(waveAt(1.7, 0, nowSeconds) - waveAt(-1.7, 0, nowSeconds)) * slope * .92;
+            cradle.rotation.x = (waveAt(0, 1.7, nowSeconds) - waveAt(0, -1.7, nowSeconds)) * slope * 1.1;
+
+            // 收线：浮漂一格一格被拽向船边，每一齿挪一点点，不是匀速划过来。
+            if (state.phase === 'reel') {
+                var tickMs = TICK_MS_WITH_FISH;
+                var tick = Math.floor(el * 1000 / tickMs);
+                if (tick !== lastTick) {
+                    lastTick = tick;
+                    state.ticks = tick;
+                    state.pull = Math.min(1, state.pull + .055);
+                    if (tick > 0) {
+                        spray.emit(4, bobAt, .85, .7, .4, 1);
+                        ripple(bobAt);
+                    }
+                }
+            } else if (state.phase === 'miss') {
+                var t2 = Math.floor(el * 1000 / TICK_MS_EMPTY);
+                if (t2 !== lastTick) { lastTick = t2; state.ticks = t2; }
+            }
+
+            var bx = BOBBER_AT[0] - state.pull * .9, bz = BOBBER_AT[2] - state.pull * 1.0;
+            // 咬钩时漂往下走，但最多沉到"透得见"那一格：全埋进 95% 不透明的水里就等于消失了，
+            // 而孩子要看的正是"漂被拖下去"这一下。
+            if (state.phase === 'bite') state.biteNudge = .05 + Math.abs(Math.sin(nowSeconds * 12)) * .07;
+            else if (state.phase === 'reel') state.biteNudge = .04 + Math.abs(Math.sin(nowSeconds * 7)) * .05;
+            else state.biteNudge = Math.max(0, state.biteNudge - dt * .6);
+            // 逗那一下沉得比咬钩狠、回得也快：0.17 顶到 0 用 0.4 秒，读得出"被点了一下"
+            // 而不是"漂在往下走"——后者是咬钩，孩子要分得清这两件事才知道该不该按。
+            teaseNudge = Math.max(0, teaseNudge - dt * .42);
+            bobAt.set(bx, WATER_Y + .14 + waveAt(bx, bz, nowSeconds) - state.biteNudge - teaseNudge, bz);
+            if (bobberNode.visible) {
+                bobberNode.position.copy(bobAt);
+                // 浮漂跟着浪面歪，而不是永远笔直插在动的水里。
+                bobberNode.rotation.z = -(waveAt(bx + .5, bz, nowSeconds) - waveAt(bx - .5, bz, nowSeconds)) * .5;
+                bobberNode.rotation.x = (waveAt(bx, bz + .5, nowSeconds) - waveAt(bx, bz - .5, nowSeconds)) * .5;
+            }
+
+            rodNode.rotation.x = rodAngle(el);
+            var bend = springBend(Math.max(0, rodBend(el)), dt);
+            for (var s = 0; s < segs.length; s++) segs[s].rotation.x = bend * BEND[s];
+
+            // 波纹：一圈自己长大、自己褪掉，长到 1.25 就没（KuroCat 的三个数原样搬过来）。
+            ripples.forEach(function (item) {
+                if (item.alpha <= 0) { item.mesh.material.opacity = 0; return; }
+                item.radius += dt * .85;
+                item.alpha -= dt * .92;
+                if (item.radius > 1.25 || item.alpha <= 0) { item.alpha = 0; item.mesh.material.opacity = 0; return; }
+                var at = item.origin || bobAt;
+                item.mesh.scale.setScalar(item.radius * 2);
+                item.mesh.material.opacity = item.alpha * .72;
+                item.mesh.position.set(at.x, WATER_Y + .03, at.z);
+            });
+
+            if (state.phase === 'show' && fish) {
+                var parts = fish.userData.parts, L = parts.length;
+                burstPhase += dt * 2.1;
+                var burst = .34 + .66 * Math.pow(.5 + .5 * Math.sin(burstPhase), 1.5);
+                // 抱进怀里之后换一档扑腾：更快、更小。挂在竿尖下是"整条鱼在甩"，
+                // 被两只爪子搂着就只剩尾鳍和脑袋在挣——幅度不缩就看不出"抱住了"。
+                var held = hugU >= 1;
+                var amp = held ? .62 : 1;
+                flopPhase += dt * (12 + burst * 14) * (held ? 1.45 : 1);
+                var tailWave = Math.sin(flopPhase - 1.72);
+                parts.head.rotation.y = Math.sin(flopPhase) * (.16 + .18 * burst) * amp;
+                parts.body.rotation.y = Math.sin(flopPhase - .84) * (.28 + .30 * burst) * amp;
+                parts.tail.rotation.y = tailWave * (.44 + .42 * burst) * amp;
+                archPhase += dt * 3.6;
+                // "跳一跳"：绝对值正弦——只往上顶、不往下扎，落回零就是那一顿。
+                fish.position.y = Math.abs(Math.sin(archPhase)) * L * (.10 + .16 * burst) * (held ? .5 : 1);
+                fish.rotation.z = Math.cos(archPhase) * (.20 + .22 * burst) * amp;
+                fishPeak = Math.max(fishPeak, fish.position.y);
+
+                // 甩到最高点溅水珠：跟对方一样用尾摆幅度当触发，配 0.35 秒冷却，不是每帧冒。
+                drip -= dt;
+                if (burst > .52 && Math.abs(tailWave) > .86 && drip <= 0) {
+                    drip = .35;
+                    group.updateMatrixWorld(true);
+                    fishAt.copy(fish.position).applyMatrix4(fishGroup.matrixWorld);
+                    spray.emit(3, fishAt, .35, .55, .5, .6);
+                }
+                if (Math.abs(Math.sin(archPhase)) > .985 && archArmed) {
+                    archArmed = false;
+                    group.updateMatrixWorld(true);
+                    fishAt.copy(fish.position).applyMatrix4(fishGroup.matrixWorld);
+                    spark.emit(6, fishAt, .9, 1.1, .8, 1);
+                } else if (Math.abs(Math.sin(archPhase)) < .6) archArmed = true;
+
+                tipNode.getWorldPosition(world);
+                pendAmp = Math.max(PEND_FLOOR, pendAmp - dt * PEND_DECAY);
+                pendPhase += dt * PEND_RATE;
+                var swing = Math.sin(pendPhase) * PEND_SWING * pendAmp;
+
+                /*
+                 * 起鱼分两段。前一段挂在竿尖下当钟摆：位置沿摆弧走、鱼身跟着线一起倾，
+                 * 于是线、竿尖、鱼是同一件事的三个读数——"被钓上来"这件事全靠这条线讲清楚。
+                 * 后一段（照 KuroCat 补的）撸进怀里抱着扑腾：0.45 秒抛物线飞过去，
+                 * 抱点取身体节点的局部坐标，所以猫一呼吸、一晃，鱼跟着一起动。
+                 * 宿主没把身体节点递过来（`attach` 只给了手）时整段跳过，永远挂在竿上——
+                 * 那是这一格加进来之前的行为，留着它这条改动就是可回退的。
+                 */
+                if (hugU < 0 && bodyNode && el > HUG_WAIT_S) {
+                    hugFrom.copy(fishGroup.position);
+                    hugTmp.set(HUG_AT[0], HUG_AT[1], HUG_AT[2]);
+                    group.updateMatrixWorld(true);
+                    bodyNode.localToWorld(hugTmp);
+                    group.worldToLocal(hugTmp);
+                    hugTo.copy(hugTmp);
+                    hugU = 0;
+                    spray.emit(5, fishAt.copy(fishGroup.position), .6, .8, .5, .8);
+                }
+                if (hugU >= 0) {
+                    hugU = Math.min(1, hugU + dt / HUG_FLY_S);
+                    fishGroup.position.lerpVectors(hugFrom, hugTo, hugU);
+                    // 抛物线那顶：`sin(u*π)*.55` 让它先往上抬再落到怀里，直着划过去就像滑轨上的道具。
+                    fishGroup.position.y += Math.sin(hugU * Math.PI) * .55;
+                    fishGroup.rotation.z = (HANG_TILT + swing) * (1 - hugU) + -.18 * hugU;
+                    // 鱼一离线那头就不该再有线连着它——上一版让线一路跟到怀里，
+                    // 看着像鱼把自己从竿上拽下来了。
+                    line.visible = false;
+                } else {
+                    fishGroup.position.set(world.x + Math.sin(swing) * HANG_LEN - .12,
+                        Math.max(WATER_Y + .40, world.y - Math.cos(swing) * HANG_LEN), world.z + .10);
+                    fishGroup.rotation.z = HANG_TILT + swing;
+                }
+            }
+
+            spray.step(dt, 4.8, WATER_Y - .05);
+            spark.step(dt, 2.2, WATER_Y);
+
+            if (line.visible) {
+                tipNode.getWorldPosition(world);
+                lineEnd(anchor);
+                var sag = state.phase === 'show' ? .06 : (state.phase === 'reel' ? .10 : .30);
+                drawLine(world, anchor, sag);
+            }
+        }
+
+        function attach(hand, body) {
+            bodyNode = body || null;
+            if (!hand) return;
+            hand.add(rodNode);
+            // 只留"向右"这一档侧倾，不再绕自身轴转：加了 y 之后弯的方向就不在抛线那个平面里，
+            // 竿弯起来像往旁边拧，而不是被鱼往下拽。
+            // 侧倾只留 0.45：再往右，竿尖就顶到画面边上，挂着的鱼会被切掉半条。
+            rodNode.rotation.set(.2, 0, -.45);
+            rodNode.position.set(.02, .02, .04);
+            // 竿长对身高的比例照 KuroCat（rodLen 1.68 / 猫约 1.2）：再长就成了一根旗杆。
+            rodNode.scale.setScalar(1);
+        }
+
+        /** 给宿主的调试读数：截图上分不清"跳没跳、弯没弯"，这几个数把每一帧钉住。 */
+        function fishReadout() {
+            var arr = spray.mesh.geometry.attributes.position.array, live = 0;
+            for (var i = 1; i < arr.length; i += 3) if (arr[i] > -59) live++;
+            function round(v) { return Math.round(v * 1000) / 1000; }
+            return { y: fish ? round(fish.position.y) : 0, hop: round(fishPeak),
+                bend: round(Math.max.apply(null, segs.map(function (s) { return s.rotation.x; }))),
+                spray: live };
+        }
+
+        function dispose() {
+            group.traverse(function (node) { if (node.geometry) node.geometry.dispose(); });
+        }
+
+        return {
+            group: group, cradle: cradle, rod: rodNode, bobber: bobberNode, line: line,
+            fishGroup: fishGroup, attach: attach, setPhase: setPhase, showFish: showFish, nudge: nudge,
+            /** 抱鱼进度给宿主看：-1 没开始、0..1 正在飞、1 已抱住。音效按这三档切。 */
+            hugState: function () { return hugU; },
+            step: step, dispose: dispose, waterY: WATER_Y, state: state, school: school,
+            waveAt: waveAt, waveFull: waveFull, spray: spray, spark: spark, fishReadout: fishReadout
+        };
+    }
+
+    /*
+     * 河边机位和场景尺寸是同一个决定：船放大一圈，镜头就得跟着退一圈，
+     * 所以这几个数放在素材这边，由宿主读，而不是两边各写一份然后对不上。
+     * theta/phi 也必须钉住——竿、浮漂、鱼全在船的同一侧，镜头停在另一侧就等于把这条线整段藏到画面外。
+     * targetX 是构图问题不是距离问题：宠物在船中央（x=0），可竿尖伸到 x≈3.2、鱼挂在它下面，
+     * 而竖屏在这个镜头距离上只有 ±3.2 的横向余量。照 x=0 取景，鱼就被切掉半条；
+     * 对准"船＋鱼"那一段的中间，舷沿和鱼尾才两边都进得来。
+     */
+    global.PetRiver = { build: build, WATER_Y: WATER_Y, species: SPECIES, bobberAt: BOBBER_AT,
+        /** 抱鱼那半段的三个数，交给取证脚本按同一组数断言，不在测试里再抄一遍字面量。 */
+        hug: { wait: HUG_WAIT_S, fly: HUG_FLY_S, at: HUG_AT },
+        framing: { radius: 17, targetX: 1.0, targetY: 1.05, theta: 0, phi: Math.PI / 2.3, shoreRadius: SHORE_R },
+        /**
+         * 桌面陪伴那一格是接近正方形的小窗，不是整屏竖画面：同样的取景在方块里会把船缩成一小坨。
+         * 半径按"船宽 4.2 ＋竿尖到 x≈3.6"这一段的横向余量反推（方形视野横向余量是 0.344×半径），
+         * targetX 也比整屏那档收一点——没有水和岸当配重，画面重心就是船身。
+         * targetZ/phi 这一对是"看得见水"的唯一解，两档都试过错的：照 z=0 取景时船头前那片水
+         * 要么被船壳挡住（phi 12°）、要么掉出画框下沿（phi 30°，还顺便把空船舱露给你看）。
+         * 船头前的水是船壳唯一挡不住的一块——船头在它后面——所以把取景中心挪到船头前 1.6，
+         * phi 取 21°：船还是侧着好看的那一面，而近岸水圈落进 NDC −0.94，船头尖在 −0.32，
+         * 两者之间那一条就是浮漂和鱼游的实色水面。
+         */
+        // waterRadius 是那片水洼的半径，waterCore 是它的不透明核心——鱼道必须整圈待在核心里，
+        // 否则鱼就落在渐隐带上，看着像漂在桌面上。两个数都和取景一起交出去：宿主换档时这几件事是同一个决定。
+        overlayFraming: { radius: 16.5, targetX: .2, targetY: 1.05, targetZ: 1.6, theta: 0,
+            phi: Math.PI / 2.6, waterRadius: PUDDLE_R, waterCore: PUDDLE_R * PUDDLE_CORE } };
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
 (function (global) {
     'use strict';
     /*
@@ -990,6 +2294,12 @@
              */
             var child = global.QG_CHILD, childMode = !!child && Number(child.pet) > 0;
             var roomMode = childMode && child.fit === 'room';
+            /*
+             * `fit:'overlay'` 是桌面陪伴那一格：透明浮层，船要直接压在壁纸上。
+             * 它和 room 一样摘掉网页界面，但河边那一屏的水、堤、睡莲、波纹全要关掉——
+             * 留着任何一样，浮层就是一块盖住桌面的不透明方块。
+             */
+            var overlayMode = childMode && child.fit === 'overlay';
             var cellMode = childMode && !roomMode;
             var state = config.base(config.speciesForId(child && child.pet) || config.pets[0][0]);
             var shake = new global.PetMotion.ShakeDetector();
@@ -1072,6 +2382,70 @@
                     stars.material.opacity = .25;
                 }
             }
+            /* ── 河边：钓鱼那一段才建、才显示。首页平时不建这一组，是因为水面要占掉小半屏
+                  填充率，而首页那格几十 dp 里根本没有"钓"这件事。 ── */
+            // 机位不在这边写死：船和镜头是同一个决定的两半，数值跟着场景走（PetRiver.framing）。
+            // 浮层那一格视野是方的，横向余量比整屏竖画面宽得多，所以另取 overlayFraming 那一档。
+            var RIVER_FRAMING = global.PetRiver && (childMode && child.fit === 'overlay'
+                ? global.PetRiver.overlayFraming : global.PetRiver.framing);
+            var FISH_PHASES = { cast: 1, splash: 1, wait: 1, bite: 1, reel: 1, show: 1, miss: 1 };
+            var FISH_SFX = { cast: 'cast', splash: 'splash', bite: 'bite', reel: 'reel', show: 'catch', miss: 'escape' };
+            var river = null, fishing = false, fishPhase = 'idle', fishPhaseAt = 0, fishTicks = 0, fishHug = -1, squirmAt = 0;
+            function ensureRiver() {
+                if (river || !global.PetRiver) return river;
+                // 相机得传进去：鱼线是"朝相机展宽的窄带"，不知道镜头在哪就展不出那个面。
+                // softGL 决定水面网格的疏密——逐帧挪顶点是纯 CPU 活，软件光栅那台机上要砍。
+                river = global.PetRiver.build(camera, softGL, overlayMode);
+                river.group.visible = false;
+                scene.add(river.group);
+                /*
+                 * 浮层是透明窗口，可"透明"不等于"什么都不画"：桌面陪伴那格没有房间、没有星空、
+                 * 也没有展台可关，背景一旦留着，船上就压着一整块底色。这里把场景背景清成零 alpha，
+                 * 让没被船和竿盖住的地方真的透下去。
+                 */
+                if (overlayMode) scene.background = null;
+                return river;
+            }
+            /** 模型该挂在场景还是挂在船上：钓鱼时船是它的地板，一起晃才不会站歪。 */
+            function stage() { return fishing && river ? river.cradle : scene; }
+            function enterRiver() {
+                var next = ensureRiver();
+                if (!next || dead || contextLost) return false;
+                if (!fishing) {
+                    fishing = true;
+                    next.group.visible = true;
+                    pedestal.forEach(function (prop) { prop.visible = false; });
+                    stars.visible = false;
+                    stage().add(model.root);
+                    next.attach(model.rig.handR, model.rig.body)
+                    // 镜头摆到河边那一侧再进：不摆就等于接着上一屏的自转角看，
+                    // 而竿、浮漂、鱼全在船的同一侧——停在另一侧，整条鱼线都在画面外。
+                    controls.theta = controls.tTheta = RIVER_FRAMING.theta;
+                    controls.phi = controls.tPhi = RIVER_FRAMING.phi;
+                    resize();
+                    /*
+                     * 必须把节拍从待机那一档换到逐帧那一档：待机走的是 `tickIdle`，它只重画宠物，
+                     * 不调 `river.step`。不换的话进河边就是"船、漂、线、鱼全冻住"——代码看着对、
+                     * 画面一帧不动，而钓鱼这一屏要看的正是漂沉和鱼跳。退出时 `tick` 自己会交回节拍。
+                     */
+                    resume();
+                }
+                return true;
+            }
+            function exitRiver() {
+                if (!fishing) return;
+                fishing = false;
+                fishPhase = 'idle';
+                fishPhaseAt = 0;
+                river.setPhase('idle');
+                river.group.visible = false;
+                river.cradle.remove(model.root);
+                scene.add(model.root);
+                if (river.rod.parent) river.rod.parent.remove(river.rod);
+                pedestal.forEach(function (prop) { prop.visible = roomMode; });
+                stars.visible = roomMode;
+                resize();
+            }
             function announce(text) { $('notice').textContent = text; }
             try {
                 var saved = previewOnly ? null : localStorage.getItem(storageKey);
@@ -1087,9 +2461,9 @@
             function fitHandItems() { var scale = cellMode ? CELL_ITEM_FIT : 1; model.root.traverse(function (o) { if (o.userData && o.userData.handItem)
                 o.scale.setScalar(scale); }); }
             function rebuild() { if (model) {
-                scene.remove(model.root);
+                stage().remove(model.root);
                 global.PetModels.dispose(model.root);
-            } model = global.PetModels.build(state); scene.add(model.root); fitHandItems(); applyPose(reduced.matches ? global.PetMotion.pose('idle', 0, 0) : motion.step(0)); render(); }
+            } model = global.PetModels.build(state); stage().add(model.root); fitHandItems(); if (fishing) { river.attach(model.rig.handR, model.rig.body); river.setPhase(fishPhase); } applyPose(reduced.matches ? global.PetMotion.pose('idle', 0, 0) : motion.step(0)); render(); }
             function applyPose(p) { var r = model.rig, swing = cellMode && BOUNCY_ACTIONS[motion.kind] ? CELL_SWING_FIT : 1; r.body.scale.set(p.breath, 1.05 / p.breath, .95); r.root.position.y = p.y * (cellMode && motion.kind === 'jump' ? .3 : 1); r.root.rotation.set(p.rx || 0, p.ry, p.rz); r.handL.rotation.z = p.hl * swing; r.handR.rotation.z = p.hr * swing; if (r.handItem) r.handItem.rotation.z = -p.hr * swing; r.footL.position.y = p.foot; r.footR.position.y = p.foot; r.eyeL.scale.y = p.eye; r.eyeR.scale.y = p.eye; var sleeping = p.crescent === 1, dizzy = p.dizzy > .015; r.eyeL.visible = !sleeping && !dizzy; r.eyeR.visible = !sleeping && !dizzy; r.eyeCrescentL.visible = sleeping; r.eyeCrescentR.visible = sleeping; r.eyeSpiralL.visible = dizzy; r.eyeSpiralR.visible = dizzy; r.eyeSpiralL.rotation.z = p.spiral; r.eyeSpiralR.rotation.z = -p.spiral; r.dizzyStars.visible = dizzy; if (dizzy) r.dizzyStars.children.forEach(function (star, index) { var angle = p.starPhase + index * Math.PI * 2 / 3; star.position.set(Math.cos(angle) * .82, Math.sin(angle) * .26, 0); star.scale.setScalar(.32 + .04 * p.dizzy); }); }
             function syncMotion() { if (lastMotionKind === motion.kind)
                 return; lastMotionKind = motion.kind; document.querySelectorAll('[data-anim]').forEach(function (button) { var selected = button.dataset.anim === motion.kind; button.classList.toggle('on', selected); button.setAttribute('aria-pressed', String(selected)); }); }
@@ -1103,16 +2477,39 @@
                     return;
                 var dt = last === null ? 0 : Math.min(.05, Math.max(0, (now - last) / 1000));
                 last = now;
-                controls.autoRotate = rotateOn && !reduced.matches && motion.kind !== 'dizzy';
+                // 钓鱼时不自动转：镜头一转，浮漂和鱼就转到画面外去了，而这两样正是那一屏要看的。
+                // 手拖仍然能看四周——只是没人拖的时候画面得稳。
+                controls.autoRotate = rotateOn && !reduced.matches && motion.kind !== 'dizzy' && !fishing;
                 controls.update(dt);
                 if (!reduced.matches) {
                     applyPose(motion.step(dt));
                     stars.rotation.y += dt * .02;
                     syncMotion();
                     sleepFx(dt, now);
+                    if (fishing) {
+                        fishPhaseAt += dt;
+                        river.step(dt, now / 1000, fishPhaseAt);
+                        // 收线的"拉嘎"是齿距声：相位变化触发不了它，只有数着 river 走过的齿才响得对。
+                        if (river.state.ticks !== fishTicks) {
+                            fishTicks = river.state.ticks;
+                            if (fishTicks > 0) sfx('ratchet');
+                        }
+                        /*
+                         * 抱鱼那两下的声音：飞进怀里一记"呼"，抱住之后每隔半秒扑腾一下。
+                         * 和拉嘎同理——相位名在这一格没变（一直是 show），只有数 river 自己
+                         * 走到哪一段才响得对，所以在这里读 hugState 而不是等宿主再喂一条指令。
+                         */
+                        var hug = river.hugState();
+                        if (fishHug < 0 && hug >= 0) { fishHug = 0; sfx('lift'); }
+                        else if (fishHug === 0 && hug >= 1) { fishHug = 1; squirmAt = 0; sfx('squirm'); }
+                        else if (fishHug === 1) {
+                            squirmAt += dt;
+                            if (squirmAt > .55) { squirmAt = 0; sfx('squirm'); }
+                        }
+                    }
                 }
                 render();
-                if (childMode && motion.kind === 'idle') resume();
+                if (childMode && motion.kind === 'idle' && !fishing) resume();
                 else frameID = requestAnimationFrame(tick);
             }
             // Reduced motion renders on interaction only; hidden pages have no animation frame or elapsed-time advance.
@@ -1123,7 +2520,7 @@
                 controls.update(0);
                 render();
             }
-            else if (childMode && motion.kind === 'idle')
+            else if (childMode && motion.kind === 'idle' && !fishing)
                 timerID = later(tickIdle, 0);
             else
                 frameID = requestAnimationFrame(tick); }
@@ -1259,7 +2656,7 @@
                     first.focus();
                 }
             } });
-            function resize() { var mobile = (innerWidth <= 820 || innerHeight <= 480); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setPixelRatio(global.PetConfig.sampleRatio(innerWidth, innerHeight, softGL)); renderer.setSize(innerWidth, innerHeight); renderer.shadowMap.enabled = !mobile && !softGL; controls.target.set(0, cellMode ? CHILD_TARGET_Y : (roomMode ? config.roomScene.targetY : (mobile ? .8 : 1.1)), 0); controls.tRadius = cellMode ? CHILD_RADIUS : (roomMode ? config.roomScene.radius * Math.max(1, .8 / camera.aspect) : (mobile ? (innerHeight <= 480 ? 8 : 9.5) : 8)); controls.radius = controls.tRadius; controls.update(0); if (!mobile) {
+            function resize() { var mobile = (innerWidth <= 820 || innerHeight <= 480); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setPixelRatio(global.PetConfig.sampleRatio(innerWidth, innerHeight, softGL)); renderer.setSize(innerWidth, innerHeight); renderer.shadowMap.enabled = !mobile && !softGL; controls.target.set(fishing ? RIVER_FRAMING.targetX : 0, fishing ? RIVER_FRAMING.targetY : (cellMode ? CHILD_TARGET_Y : (roomMode ? config.roomScene.targetY : (mobile ? .8 : 1.1))), fishing ? (RIVER_FRAMING.targetZ || 0) : 0); controls.tRadius = fishing ? RIVER_FRAMING.radius : (cellMode ? CHILD_RADIUS : (roomMode ? config.roomScene.radius * Math.max(1, .8 / camera.aspect) : (mobile ? (innerHeight <= 480 ? 8 : 9.5) : 8))); controls.radius = controls.tRadius; controls.update(0); if (!mobile) {
                 panel.classList.remove('open');
                 scrim.classList.remove('on');
                 panel.removeAttribute('aria-modal');
@@ -1386,6 +2783,35 @@
                 osc.connect(gain); gain.connect(ctx.destination);
                 osc.start(at); osc.stop(at + dur + .02);
             }
+            /**
+             * 水声没法拿振荡器凑：浪、入水、甩竿破空都是宽频噪声，可调的只有包络。
+             * 噪声缓冲建一次复用，别每声重填数组——软件光栅那台机上主线程本来就紧。
+             */
+            var noiseBuffer = null;
+            function noise(dur, peak, band, delay, sweep) {
+                var ctx = audioContext();
+                if (!ctx) return;
+                if (ctx.state === 'suspended' && ctx.resume) ctx.resume();
+                if (!noiseBuffer) {
+                    noiseBuffer = ctx.createBuffer(1, Math.floor(ctx.sampleRate * .5), ctx.sampleRate);
+                    var samples = noiseBuffer.getChannelData(0);
+                    for (var i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+                }
+                var at = ctx.currentTime + (delay || 0);
+                var src = ctx.createBufferSource();
+                src.buffer = noiseBuffer;
+                var filter = ctx.createBiquadFilter();
+                filter.type = 'bandpass';
+                filter.Q.value = .9;
+                filter.frequency.setValueAtTime(band, at);
+                if (sweep) filter.frequency.exponentialRampToValueAtTime(Math.max(60, sweep), at + dur);
+                var gain = ctx.createGain();
+                gain.gain.setValueAtTime(.0001, at);
+                gain.gain.exponentialRampToValueAtTime(peak, at + Math.min(.02, dur / 4));
+                gain.gain.exponentialRampToValueAtTime(.0001, at + dur);
+                src.connect(filter); filter.connect(gain); gain.connect(ctx.destination);
+                src.start(at); src.stop(at + dur + .02);
+            }
             function base64Bytes(text) {
                 var bin = atob(text), bytes = new Uint8Array(bin.length);
                 for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
@@ -1505,6 +2931,25 @@
                 else if (kind === 'spin') tone(300, 720, .34, .045, 'sine');
                 else if (kind === 'sleep') tone(430, 190, .66, .05, 'sine');
                 else if (kind === 'idle' && from === 'sleep') tone(660, 990, .14, .055, 'sine');
+                // 钓鱼这一族全走合成，不新增任何音频文件：素材链已经有 800KB 的 preview.html，
+                // 再塞六段 base64 会把首屏解析时间一起拖上去。
+                else if (kind === 'cast') { noise(.34, .07, 1500, 0, 240); tone(620, 210, .3, .03, 'sine'); }
+                else if (kind === 'splash') { noise(.22, .1, 900, 0, 260); tone(300, 120, .2, .05, 'sine'); }
+                else if (kind === 'bite') { tone(1180, 1520, .07, .06, 'triangle'); tone(1520, 1180, .07, .05, 'triangle', .09); }
+                // 逗漂：一记很轻的"叮"加一点水响。峰值刻意压在咬钩之下——咬钩那声才是"该按了"的信号，
+                // 逗的音量要是盖过它，孩子听不出这两件事的区别。
+                else if (kind === 'tease') { tone(1420, 980, .07, .04, 'sine'); noise(.08, .026, 2600, .02, 1200); }
+                // 鱼飞进怀里那一下：先是风声（窄带往上扫），再一记落进怀里的闷响。
+                else if (kind === 'lift') { noise(.26, .04, 700, 0, 2400); tone(300, 190, .22, .035, 'sine', .1); }
+                // 抱着扑腾：低频宽带、很短。峰值压在 .04 以下——它是每半秒来一次的，
+                // 再响就会盖过咬钩那声"该按了"的信号，孩子听到的只是一串杂音。
+                else if (kind === 'squirm') { noise(.12, .038, 420, 0, 240); tone(210, 300, .07, .026, 'sine'); }
+                else if (kind === 'reel') { noise(.5, .035, 2200, 0, 3200); tone(300, 620, .5, .028, 'sawtooth'); }
+                else if (kind === 'catch') { tone(660, 660, .09, .05, 'triangle'); tone(880, 880, .09, .05, 'triangle', .1); tone(1320, 1320, .16, .06, 'triangle', .2); }
+                else if (kind === 'escape') { tone(760, 300, .3, .05, 'sine'); noise(.24, .04, 700, .02, 200); }
+                // 收线齿响：极短的一下，高频窄带。它是每 78ms 来一次的，所以峰值必须压得很低，
+                // 否则一轮收线十几下叠起来比入水声还响，孩子听到的就是电流杂音而不是"咔哒"。
+                else if (kind === 'ratchet') { noise(.035, .035, 3400, 0, 1600); tone(1650, 1250, .03, .018, 'square'); }
             }
             /**
              * 睡着时从头顶飘 Z。
@@ -1606,6 +3051,56 @@
              * 宿主取的一次内部读数。截图只能告诉我"画没画出来"，说不出"有没有走到那一步"：
              * 睡觉飘 Z 这种"没出现"的缺陷，光看图分不清是没睡着、是没生成、还是生成了没画出来。
              */
+            /**
+             * 宿主驱动的钓鱼相位。相位为什么由外面喂进来、这里不自己排时间：
+             * 咬钩那一刻是端上那台 FishingMachine 判的，服务端按它的上报记账；
+             * 画面再自己走一套时钟就等于两套时序各演一遍，孩子按到的那一下和账上那条鱼就对不上了。
+             */
+            global.PetApp.fish = function (phase, id) {
+                if (dead || contextLost) return false;
+                if (phase === 'enter') return enterRiver();
+                if (phase === 'exit') { exitRiver(); render(); return true; }
+                /*
+                 * 逗漂：和 enter/exit 一样是**瞬时指令，不占相位机**。咬钩时刻由安卓那台机器算
+                 * （`FishingMachine.tease`），这里只把"点了一下"那记沉漂画出来。
+                 * 漂还没下水就返回 false——那一按该算惊鱼，不该画成逗成了。
+                 */
+                if (phase === 'tease') {
+                    if (!fishing || !river || !river.nudge()) return false;
+                    touched();
+                    sfx('tease');
+                    render();
+                    return true;
+                }
+                if (!FISH_PHASES[phase] || !enterRiver()) return false;
+                fishPhase = phase;
+                fishPhaseAt = 0;
+                fishHug = -1;
+                river.setPhase(phase);
+                if (phase === 'show' && Number(id)) river.showFish(Number(id));
+                touched();
+                if (FISH_SFX[phase]) sfx(FISH_SFX[phase]);
+                // 换相位立刻补一帧，不等下一次 rAF：页面被系统压在后台、或者节拍正好停在
+                // 冻帧那一档时，"孩子按了一下"不该等到不知道什么时候才画出来。
+                render();
+                return true;
+            };
+            /** 工坊里那一枚演示按钮：把一轮钓鱼按端上同一组时序演一遍，好逐相位截图。 */
+            function demoFish() {
+                var script = [['cast', 0], ['splash', 520], ['wait', 1600], ['bite', 3400],
+                    ['reel', 4050], ['show', 5000], ['exit', 7200]];
+                script.forEach(function (step) { global.setTimeout(function () { global.PetApp.fish(step[0], 4); }, step[1]); });
+            }
+            if (!previewOnly && $('fishBtn')) $('fishBtn').onclick = demoFish;
+            /**
+             * `#fish=bite` / `#fish=show,4` 直接把画面摆到某一相位。
+             * 存在的理由：验收"水到底画没画出来"要用无头浏览器截图，而它没有手能去点那枚按钮；
+             * 端上真机走的是 PetApp.fish 那条正门，两边读的是同一组相位名。
+             */
+            var requested = /fish=([a-z]+)(?:,(\d+))?/.exec(location.hash || '');
+            if (requested && FISH_PHASES[requested[1]]) global.setTimeout(function () {
+                global.PetApp.fish(requested[1], requested[2] || 4);
+            }, 900);
             global.PetApp.debug = function () {
                 var info = global.PetApp.inspect();
                 return JSON.stringify({
@@ -1614,6 +3109,32 @@
                     // nextAt 用的是 rAF 时间戳（和 performance.now 同一个原点），不能拿 Date.now 去减。
                     nextInMs: Math.round(zzz.nextAt - (global.performance && performance.now ? performance.now() : 0)),
                     hidden: document.hidden, reduced: reduced.matches,
+                    river: { on: fishing, phase: fishPhase, built: !!river,
+                        rod: river ? river.rod.visible : false,
+                        bobber: river ? river.bobber.visible : false,
+                        waterY: river ? river.waterY : null,
+                        // 光看截图分不清"那一跳"到底跳没跳、竿到底弯没弯：把这两个数一起报出来，
+                        // 一张图就能对上一条读数，而不是靠肉眼在 420 像素里找弧度。
+                        fishY: river ? river.fishReadout().y : null,
+                        hop: river ? river.fishReadout().hop : null,
+                        bend: river ? river.fishReadout().bend : null,
+                        ticks: river ? river.state.ticks : null,
+                        spray: river ? river.fishReadout().spray : null,
+                        // 浮漂"在画面里"要能用数字说：它在场景里的坐标对，不代表投影后没被船壳盖住。
+                        bobberNdc: river ? (function () {
+                            var v = river.bobber.getWorldPosition(new THREE.Vector3()).project(camera);
+                            return [Math.round(v.x * 100) / 100, Math.round(v.y * 100) / 100];
+                        })() : null,
+                        // 鱼也一样：锚点在框里不等于整条鱼在框里，锦鲤有 0.88 长。
+                        fishNdc: river ? (function () {
+                            var v = river.fishGroup.getWorldPosition(new THREE.Vector3()).project(camera);
+                            return [Math.round(v.x * 100) / 100, Math.round(v.y * 100) / 100];
+                        })() : null,
+                        cam: [Math.round(controls.radius * 10) / 10, Math.round(controls.phi * 100) / 100,
+                            Math.round(camera.aspect * 1000) / 1000, camera.fov,
+                            [camera.position.x, camera.position.y, camera.position.z].map(function (n) { return Math.round(n * 10) / 10; }),
+                            river ? (function () { var p = river.bobber.getWorldPosition(new THREE.Vector3());
+                                return [Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100, Math.round(p.z * 100) / 100]; })() : null] },
                     textures: info.textures, drawCalls: info.drawCalls, frames: info.renderedFrames,
                     eyes: { open: model.rig.eyeL.visible, crescent: model.rig.eyeCrescentL.visible,
                         spiral: model.rig.eyeSpiralL.visible, stars: model.rig.dizzyStars.visible },
@@ -1665,6 +3186,16 @@
             syncUI();
             syncMotion();
             rebuild();
+            /*
+             * 浮层那一格自己上船，不等宿主那句 `fish('enter')`。
+             * 12-12 真机日志钉住的原因：桌面陪伴每次从我们自己的界面回到桌面都会重建那一扇窗
+             * （前台包名是我们 ⇒ `refreshCompanion` 判成 blocked ⇒ hide），而重建后页面先画的是
+             * "站在展台上的宠物"，宿主的 enter 要等就绪回调，天翼实测晚 0.6 秒——
+             * 用户看到的就是「陪伴的桌宠闪一下才变成钓鱼的桌宠」。
+             * 放在 `rebuild()` 之后：`enterRiver` 要摸 `model.rig.handR`，模型还没建就是空指针。
+             * 宿主那句 enter 照旧会来，`enterRiver` 自己有 `if (!fishing)` 的闸，重复调用是空操作。
+             */
+            if (overlayMode) enterRiver();
             resize();
             reducedChanged();
         } };

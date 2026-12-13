@@ -35,6 +35,15 @@ message Question {
   QuestionType type = 7;
 }
 
+// 每日娱乐额度用完后的处理方式。当前这一轮先打通家长配置与服务端持久化，
+// 孩子端实际执行在后续版本接入；老客户端不认识这些字段时会原样忽略，不会改变旧行为。
+enum DailyQuotaPolicy {
+  DAILY_QUOTA_POLICY_UNSPECIFIED = 0;
+  DAILY_QUOTA_POLICY_HARD_STOP = 1;
+  DAILY_QUOTA_POLICY_QUIZ_EXCHANGE = 2;
+  DAILY_QUOTA_POLICY_REMIND_ONLY = 3;
+}
+
 // 闸门规则快照，app A 拉到本地后驱动计时与拦截。
 message RuleSnapshot {
   int32 threshold_minutes = 1;
@@ -64,6 +73,11 @@ message RuleSnapshot {
   // 那台手机照样能把绑定码显示给下一个家长。老客户端不认第 11 号字段会原样忽略，
   // 等于不藏，所以默认值必须是 false。
   bool hide_settings = 11;
+  // 每日额度用完后的收口方式。服务端未指定时沿用已有配置，默认使用答题兑换。
+  DailyQuotaPolicy daily_policy = 12;
+  // 仅在答题兑换策略下有效：每天允许通过答题兑换的次数，每次固定 15 分钟。
+  // 服务端把范围收在 1—2；其他策略归一化为 0，避免界面显示一个不生效的数字。
+  int32 daily_exchange_times = 13;
 }
 
 message GameModeRule {
@@ -72,6 +86,12 @@ message GameModeRule {
   int32 extension_minutes = 3;
   int32 max_extensions = 4;
   repeated string game_packages = 5;
+}
+
+enum ExtensionScope {
+  EXTENSION_SCOPE_UNSPECIFIED = 0;
+  EXTENSION_SCOPE_GAME_CYCLE = 1;
+  EXTENSION_SCOPE_DAILY_QUOTA = 2;
 }
 
 enum GameExtensionState {
@@ -93,8 +113,14 @@ message GameExtension {
   int64 decided_at_ms = 8;
   int64 rule_version = 9;
   string device_model = 10;
+  // 申请所属范围。老客户端省略时服务端从 cycle_id 形状推断，新客户端应显式上报。
+  ExtensionScope scope = 11;
 }
-message ApplyGameExtensionRequest { string cycle_id = 1; string package_name = 2; }
+message ApplyGameExtensionRequest {
+  string cycle_id = 1;
+  string package_name = 2;
+  ExtensionScope scope = 3;
+}
 message GameExtensionStatusRequest {
   string cycle_id = 1;
   string applied_request_id = 2;
@@ -394,6 +420,12 @@ enum GateEventKind {
   // 「时间到了孩子还能继续玩」查不下去的直接原因。
   SHIELD_APPLIED = 12;
   SHIELD_CLEARED = 13;
+  // 每日额度到点后的四档事实。DAILY_EXTENSION_REQUESTED 是家长微信待审批提醒的触发点；
+  // 这里仍只记录设备亲口上报的事实，不把它当成服务端已经执行每日额度的凭据。
+  DAILY_QUOTA_EXCEEDED = 14;
+  DAILY_QUOTA_EXCHANGED = 15;
+  DAILY_EXTENSION_REQUESTED = 16;
+  DAILY_EXTENSION_RESOLVED = 17;
 }
 
 // event_id 由客户端生成，服务端按它去重——断网期间攒下的那几条会反复重传，
@@ -889,6 +921,22 @@ message ListAccountsReply {
   repeated AccountSummary accounts = 1;
 }
 
+// 管理员调整账号档位。注册流程仍只产出 PARENT，提权必须由已登录管理员显式操作。
+message SetAccountRoleRequest {
+  string account_id = 1;
+  // PARENT、ADMIN 或 AGENT。
+  string role = 2;
+  // 仅转代理时使用；留空由服务端生成，已有代理档案时沿用原代理码。
+  string agent_code = 3;
+}
+
+message SetAccountRoleReply {
+  string account_id = 1;
+  string role = 2;
+  string agent_code = 3;
+  string message = 4;
+}
+
 // ── 设备台账与诊断流水（管理员）────────────────────────────
 // 设备画像与归属在这里成体系地给人看：哪一端、什么机型（手机还是平板）、哪家 ROM、
 // 哪个应用版本、挂在谁家孩子名下。机型适配的分析素材从这一张表开始。
@@ -1084,6 +1132,8 @@ message RegisterRequest {
   // 选填的找回邮箱。留空就走上不了这条路：口令忘了只能找管理员重置，
   // 这一条在注册页和找回密码页都写得很明白，不做"你以为能找回其实不能"。
   string email = 5;
+  // 代理推广码可重复使用；为空时继承家长邀请人的代理归属。代理码与一次性 invite_code 分开。
+  string agent_code = 6;
 }
 
 // 注册成功直接发令牌：省一次口令往返，也避免"注册完了还得再登一次"这种半成品流程。
@@ -1212,6 +1262,10 @@ message PetOutfit {
   int32 face = 2;
   int32 neck = 3;
   optional int32 hand = 4; // Absent preserves the stored item; zero removes it.
+  // Absent preserves the stored color; empty resets to the species default.
+  // Otherwise the server accepts only #RRGGBB. Colors follow the child when switching pets.
+  optional string main_color = 5;
+  optional string belly_color = 6;
 }
 
 message AccessoryPrice {

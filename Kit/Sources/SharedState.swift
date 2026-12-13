@@ -122,6 +122,10 @@ public struct SharedState: Codable, Equatable, Sendable {
     /// 走心跳而不是 RuleSnapshot：规则那一份带 version，换条围巾就抬版本号的话，
     /// 「改形象不影响规则」这条在代码里就不成立了。
     public var avatarId: Int?
+    /// 孩子当前选用的萌宠配色。只缓存颜色，不缓存装扮槽位；可选键缺省为 nil，
+    /// 保证旧 payload 无需升 schemaVersion 也能继续解码。
+    public var outfitMainColor: String?
+    public var outfitBellyColor: String?
 
     public init(installId: String = UUID().uuidString) {
         self.schemaVersion = Self.currentSchemaVersion
@@ -143,6 +147,8 @@ public struct SharedState: Codable, Equatable, Sendable {
         self.dailyLimitReachedOnDay = nil
         self.monitoringStartedAtMs = nil
         self.avatarId = nil
+        self.outfitMainColor = nil
+        self.outfitBellyColor = nil
     }
 
     public func nowMs() -> Int64 {

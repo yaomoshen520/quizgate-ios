@@ -1,5 +1,6 @@
 import SwiftUI
 import WebKit
+import Foundation
 import QuizGateKit
 
 struct PetStage: UIViewRepresentable {
@@ -36,8 +37,21 @@ struct PetStage: UIViewRepresentable {
         return web
     }
 
+    static func appearanceScript(pet: Int, outfit: Quizgate_PetOutfit) -> String {
+        let main = colorLiteral(outfit.mainColor)
+        let belly = colorLiteral(outfit.bellyColor)
+        return "window.PetApp && PetApp.setAppearance(\(pet),{head:\(outfit.head),face:\(outfit.face),neck:\(outfit.neck),hand:\(outfit.hand)}) && window.PetApp.setColors && PetApp.setColors(\(main),\(belly))"
+    }
+
+    private static func colorLiteral(_ color: String?) -> String {
+        guard let color, !color.isEmpty else { return "null" }
+        guard let data = try? JSONEncoder().encode(color),
+              let literal = String(data: data, encoding: .utf8) else { return "null" }
+        return literal
+    }
+
     func updateUIView(_ web: WKWebView, context: Context) {
-        let call = "window.PetApp && PetApp.setAppearance(\(pet),{head:\(outfit.head),face:\(outfit.face),neck:\(outfit.neck),hand:\(outfit.hand)})"
+        let call = Self.appearanceScript(pet: pet, outfit: outfit)
         if tick != context.coordinator.lastTick {
             context.coordinator.lastTick = tick
             if context.coordinator.loaded && ["idle", "wave", "jump", "dance", "spin", "sleep", "cover"].contains(motion) {
