@@ -6,8 +6,8 @@
       "file": "fox_tail",
       "slot": null,
       "pivot": [
-        318,
-        398
+        322,
+        392
       ]
     },
     {
@@ -25,7 +25,7 @@
       "slot": null,
       "pivot": [
         256,
-        452
+        448
       ]
     },
     {
@@ -34,7 +34,7 @@
       "slot": null,
       "pivot": [
         256,
-        372
+        368
       ]
     },
     {
@@ -42,8 +42,8 @@
       "file": "fox_arm_left",
       "slot": null,
       "pivot": [
-        196,
-        300
+        200,
+        316
       ]
     },
     {
@@ -51,8 +51,8 @@
       "file": "fox_arm_right",
       "slot": null,
       "pivot": [
-        316,
-        300
+        312,
+        316
       ]
     },
     {
@@ -103,7 +103,7 @@
       "slot": "scarf",
       "pivot": [
         256,
-        272
+        300
       ]
     }
   ],
