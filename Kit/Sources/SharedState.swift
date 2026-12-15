@@ -96,6 +96,10 @@ public struct SharedState: Codable, Equatable, Sendable {
     public var ledger: Ledger
     /// 当前盾牌是否已落下。由写入方维护，读取方拿它做幂等判断。
     public var shieldApplied: Bool
+    /// 最近一次落盾：写进去几个 App 令牌、系统回读到几个。
+    /// 这两个数只有写的那个进程拿得到，带它们上报才能远程分清"没写"和"写了但系统不认"。
+    public var shieldWroteApps: Int?
+    public var shieldReadbackApps: Int?
     /// 服务器时间 − 本地时间。所有判定都走换算后的时间，避免孩子改系统时钟绕过。
     public var clockOffsetMs: Int64
     public var lastSyncAtMs: Int64?
@@ -148,6 +152,8 @@ public struct SharedState: Codable, Equatable, Sendable {
         self.selectionData = nil
         self.ledger = Ledger()
         self.shieldApplied = false
+        self.shieldWroteApps = nil
+        self.shieldReadbackApps = nil
         self.clockOffsetMs = 0
         self.lastSyncAtMs = nil
         self.processedEventIds = []

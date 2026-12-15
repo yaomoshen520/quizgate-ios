@@ -109,12 +109,26 @@ final class DeviceActivityMonitorExtension: DeviceActivityMonitor {
         // 「盾牌真的盖上了」这一句只有这个进程说得出。主 App 看不到前台，
         // ManagedSettingsStore 又不在它进程里跑，库里如果没有这一档，
         // 「时间到了孩子还能玩」就永远查不下去。
-        // 只在 reconcile 真的动了 store 时报：反复重算不该刷家长的告警列表。
+        // 但这一句必须以写后回读为凭：回读对不上就是 daemon 没认这次写，
+        // 报 shieldApplied 等于替孩子把门开着还跟家长说锁了。
+        let readbackNote = "写入\(state.shieldWroteApps.map(String.init) ?? "?")/回读\(state.shieldReadbackApps.map(String.init) ?? "?")"
         if didWriteShield {
-            report(kind: decision.wantsShield ? .shieldApplied : .shieldCleared,
-                   detail: "\(decision.shieldEvidence)（\(reason)）",
-                   occurredAtMs: state.nowMs(),
-                   token: state.deviceToken)
+            if !decision.wantsShield {
+                report(kind: .shieldCleared,
+                       detail: "\(decision.shieldEvidence)（\(reason)）",
+                       occurredAtMs: state.nowMs(),
+                       token: state.deviceToken)
+            } else if state.shieldApplied {
+                report(kind: .shieldApplied,
+                       detail: "\(decision.shieldEvidence)（\(reason)）\(readbackNote)",
+                       occurredAtMs: state.nowMs(),
+                       token: state.deviceToken)
+            } else {
+                report(kind: .gateInterrupted,
+                       detail: "盾牌写了但系统没确认（\(reason)）\(readbackNote)",
+                       occurredAtMs: state.nowMs(),
+                       token: state.deviceToken)
+            }
         }
 
         // 落不了盾这件事必须让家长知道，等价于 Android 的「无障碍掉了」告警。

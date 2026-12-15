@@ -898,8 +898,14 @@ final class AppModel: ObservableObject {
         // 拿 wantsShield 去报事件会把「本来就已经拦着」也报成一次新的落盾。
         if ShieldWriter.reconcile(decision: current, state: &mutated) {
             state = mutated
-            reportGateEvent(kind: current.wantsShield ? .shieldApplied : .shieldCleared,
-                            detail: "\(current.shieldEvidence)（主 App 重算）")
+            let readback = "写入\(state.shieldWroteApps.map(String.init) ?? "?")/回读\(state.shieldReadbackApps.map(String.init) ?? "?")"
+            if !current.wantsShield {
+                reportGateEvent(kind: .shieldCleared, detail: "\(current.shieldEvidence)（主 App 重算）")
+            } else if state.shieldApplied {
+                reportGateEvent(kind: .shieldApplied, detail: "\(current.shieldEvidence)（主 App 重算）\(readback)")
+            } else {
+                reportGateEvent(kind: .gateInterrupted, detail: "盾牌写了但系统没确认（主 App 重算）\(readback)")
+            }
             if case .cannotEnforce(let why) = current {
                 banner = "闸门现在拦不住 App：\(label(why))"
             }
@@ -960,10 +966,21 @@ final class AppModel: ObservableObject {
     /// 强制从主 App 前台写一次盾并回读，绕过 reconcile 的幂等闸：
     /// state.shieldApplied 已为 true 时 reconcile 一个字节都不写，取不到写后回读的现场。
     func debugForceShield() {
-        let applied = ShieldWriter.apply(selectionData: state.selectionData) == .applied
-        state.shieldApplied = applied
+        var confirmed = false
+        if case .applied(let wrote, let read, let ok) = ShieldWriter.apply(selectionData: state.selectionData) {
+            confirmed = ok
+            state.shieldWroteApps = wrote
+            state.shieldReadbackApps = read
+            if !ok {
+                state.recordFault("主App强制落盾未被系统确认：写入 \(wrote) 个，回读 \(read) 个")
+            }
+        }
+        state.shieldApplied = confirmed
         persist()
-        DiagLog.record("shield", "主App强制落盾 applied=\(applied)", level: .warn)
+        DiagLog.record("shield",
+                       "主App强制落盾 confirmed=\(confirmed) 写入=\(state.shieldWroteApps.map(String.init) ?? "?")"
+                           + " 回读=\(state.shieldReadbackApps.map(String.init) ?? "?")",
+                       level: .warn)
         Task { await flushLogs() }
     }
 

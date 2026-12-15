@@ -13,7 +13,9 @@ public enum ShieldWriter {
     private static let store = ManagedSettingsStore()
 
     public enum ApplyResult: Equatable {
-        case applied
+        /// 写了。带上「写入几个 / 系统回读几个 / 回读是否对得上」——
+        /// 最后这一个布尔是这台机器上唯一能证明 daemon 认了这次写的读数。
+        case applied(wroteApps: Int, readBackApps: Int, confirmed: Bool)
         /// 选择解不出来或是空的。**这种情况绝不写 store** ——
         /// 写一个空集合等于把盾清了，是 fail-open。
         case noTokens
@@ -42,11 +44,22 @@ public enum ShieldWriter {
         // 无法离线证明回读真编进了包。前导标签刻意 >15 字节，落 __cstring 可被扫到。
         let readApps = store.shield.applications?.count ?? -1
         let readCats = store.shield.applicationCategories == nil ? "nil" : "set"
+        let readWeb = store.shield.webDomains?.count ?? -1
+        // 确认条件跟着写入的内容走：只写了分类/域名时，回读 apps 本来就该是 0，
+        // 这时候能证明 daemon 认了的是分类那一格。
+        let confirmed: Bool
+        if appCount > 0 {
+            confirmed = readApps == appCount
+        } else if catCount > 0 || webCount > 0 {
+            confirmed = (catCount == 0 || readCats == "set") && (webCount == 0 || readWeb == webCount)
+        } else {
+            confirmed = false
+        }
         let wrote = "落盾写入选择 apps=" + String(appCount) + " cats=" + String(catCount) + " web=" + String(webCount) + " iec=" + String(selection.includeEntireCategory)
         let readback = "写后回读系统盾 apps=" + String(readApps) + " cats=" + readCats
         DiagLog.record("shield", wrote, level: .warn)
         DiagLog.record("shield", readback, level: .warn)
-        return .applied
+        return .applied(wroteApps: appCount, readBackApps: readApps, confirmed: confirmed)
     }
 
     public static func clear() {
@@ -64,14 +77,25 @@ public enum ShieldWriter {
             return false
         }
         if decision.wantsShield {
-            guard apply(selectionData: state.selectionData) == .applied else {
+            switch apply(selectionData: state.selectionData) {
+            case .applied(let wrote, let read, let confirmed):
+                state.shieldWroteApps = wrote
+                state.shieldReadbackApps = read
+                // 回读对不上＝daemon 没认这次写。这时绝不把账面记成"已拦"：
+                // 库里写着已落盾、屏幕上没拦，比干脆没拦更难查（fail-open）。
+                state.shieldApplied = confirmed
+                if !confirmed {
+                    state.recordFault("落盾未被系统确认：写入 \(wrote) 个，回读 \(read) 个")
+                }
+            case .noTokens:
                 state.recordFault("要落盾但选不出 App，盾牌保持原样")
                 return false
             }
-            state.shieldApplied = true
         } else {
             clear()
             state.shieldApplied = false
+            state.shieldWroteApps = nil
+            state.shieldReadbackApps = nil
         }
         return true
     }
