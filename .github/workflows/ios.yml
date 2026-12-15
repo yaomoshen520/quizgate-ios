@@ -10,6 +10,13 @@ jobs:
   build-and-test:
     # 公开仓库的标准 macOS runner 免费。这一步只证明「编得过 + 纯逻辑单测过」，
     # 不签名、不出 ipa —— 真实屏蔽与阈值回调在模拟器上测不了，必须真机。
+    #
+    # 但 macos-15 现在一个槽都难抢：d4ca9d6 那轮 02:37 抢到的唯一一台被本 job 拿走并跑绿，
+    # ipa 从 02:32 排到 02:48 无机器被砍（0 step）。两个 job 并联不是抢两台，是抢同一台。
+    # 所以推 main 时先不跑测试，把槽整块让给打包；feature/* 与 PR 照常跑测试。
+    # 代价讲明白：推 main 那轮少一道单测网，打包 job 自己仍做 Release 全量编译 + 签名断言，
+    # 编不过/签错都出不了包，坏包不会顶掉旧资产。测试等 main 之外的分支补。
+    if: github.ref != 'refs/heads/main'
     runs-on: macos-15
     timeout-minutes: 40
 
