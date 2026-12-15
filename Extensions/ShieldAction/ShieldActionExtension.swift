@@ -61,9 +61,6 @@ final class ShieldActionExtension: ShieldActionDelegate {
         switch action {
         case .primaryButtonPressed: return "孩子点击了盾牌上的「关闭并去答题」"
         case .secondaryButtonPressed: return "孩子点击了盾牌上的「关闭 App」"
-        case .firstSecondarySubmenuItemPressed: return "孩子点击了盾牌次按钮的第一项"
-        case .secondSecondarySubmenuItemPressed: return "孩子点击了盾牌次按钮的第二项"
-        case .thirdSecondarySubmenuItemPressed: return "孩子点击了盾牌次按钮的第三项"
         @unknown default: return "孩子点击了盾牌上的未知按钮"
         }
     }
