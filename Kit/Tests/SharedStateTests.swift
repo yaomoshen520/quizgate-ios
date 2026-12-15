@@ -39,6 +39,7 @@ final class SharedStateTests: XCTestCase {
         state.outfitBellyColor = "#dcfff0"
         state.quizRoundTotal = 3
         state.quizCompletedCount = 2
+        state.extensionAuthorizationRaw = "notDetermined"
         XCTAssertTrue(StateStore.save(state, to: defaults))
 
         guard case .ok(let loaded) = StateStore.load(from: defaults) else {

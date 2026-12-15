@@ -86,6 +86,11 @@ public struct SharedState: Codable, Equatable, Sendable {
     public var childGrade: Int
     public var rule: RuleState?
     public var authorization: AuthorizationState?
+    /// 扩展进程自己向系统核实到的授权原文，只有扩展写这一格。
+    /// 刻意与 `authorization` 分开：ad-hoc 签名的包里主 App 与扩展被记在不同签名标识下，
+    /// 扩展问系统会问到 notDetermined，而主 App 那边其实批着（2026-12-15 巨魔机实测）。
+    /// 以前扩展每轮回调直接覆写 `authorization`，于是"授权过一会儿自己掉了"+"该落的盾不落"。
+    public var extensionAuthorizationRaw: String?
     /// FamilyActivitySelection 的归档数据。不透明，只能原样存、原样还原。
     public var selectionData: Data?
     public var ledger: Ledger
@@ -151,6 +156,7 @@ public struct SharedState: Codable, Equatable, Sendable {
         self.dailyLimitReachedOnDay = nil
         self.monitoringStartedAtMs = nil
         self.avatarId = nil
+        self.extensionAuthorizationRaw = nil
         self.outfitMainColor = nil
         self.outfitBellyColor = nil
         self.quizRoundTotal = nil

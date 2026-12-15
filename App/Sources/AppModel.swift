@@ -354,8 +354,8 @@ final class AppModel: ObservableObject {
         probeAuthorization()
     }
 
-    /// 主 App 侧的授权核实。刻意**不**写 `state.authorization`：那一格归扩展覆写，
-    /// 两边各写各的才看得出分歧；分歧本身就是"落不了盾"的根因候选。
+    /// 主 App 侧的授权核实。这一格（`authorization`）从此只有主 App 写，
+    /// 扩展写它自己的 `extensionAuthorizationRaw`，两边各记各的才看得出分歧。
     func probeAuthorization() {
         let status = AuthorizationCenter.shared.authorizationStatus
         let raw: String
@@ -366,8 +366,10 @@ final class AppModel: ObservableObject {
         @unknown default: raw = "unknown"
         }
         appAuthorizationNote = "主 App 侧核实：" + raw
-        let extensionSays = state.authorization?.raw ?? "空"
-        DiagLog.record("auth", "主App侧核实 status=" + raw + " 账本(扩展侧)=" + extensionSays,
+        state.authorization = AuthorizationState(raw: raw, checkedAtMs: state.nowMs())
+        persist()
+        let extensionSays = state.extensionAuthorizationRaw ?? "没问过"
+        DiagLog.record("auth", "主App侧核实 status=" + raw + " 扩展侧=" + extensionSays,
                        level: raw == "approved" && extensionSays != "approved" ? .error : .info)
         guard raw == "approved", extensionSays != "approved" else { return }
         // 只有分歧才上报：这条本身就是"闸门拦不住"的一个真原因，进告警不算噪音。

@@ -40,6 +40,25 @@ final class GatePolicyTests: XCTestCase {
         XCTAssertEqual(GatePolicy.decide(state, nowMs: now), .cannotEnforce(.notAuthorized))
     }
 
+    /// 2026-12-15 巨魔机的实测形状：主 App 批了、扩展问系统问不到（ad-hoc 签名下两个进程
+    /// 落在不同签名标识上）。这种分歧必须照常落盾——否则就是"到点知道、永远锁不上"。
+    func testExtensionSideUnapprovedStillShieldsWhenAppSideApproved() {
+        var state = approvedState(threshold: 30, playedMs: 30 * 60_000)
+        state.extensionAuthorizationRaw = "notDetermined"
+        XCTAssertEqual(GatePolicy.decide(state, nowMs: now), .shield(.thresholdReached))
+    }
+
+    /// 反方向同样成立，但两边都空时必须回落到 notAuthorized：
+    /// 加了并集不等于把闸放开，这条断言就是防它被顺手放宽成 fail-open。
+    func testExtensionOnlyApprovalIsEnoughButNeitherSideIsNot() {
+        var state = approvedState(threshold: 30, playedMs: 30 * 60_000)
+        state.authorization = nil
+        state.extensionAuthorizationRaw = "approved"
+        XCTAssertEqual(GatePolicy.decide(state, nowMs: now), .shield(.thresholdReached))
+        state.extensionAuthorizationRaw = nil
+        XCTAssertEqual(GatePolicy.decide(state, nowMs: now), .cannotEnforce(.notAuthorized))
+    }
+
     func testEmptySelectionIsCannotEnforce() {
         var state = approvedState()
         state.selectionData = Data()

@@ -69,7 +69,14 @@ public enum GatePolicy {
     /// - Parameter nowMs: 已换算到服务器时间基准的当前时刻（SharedState.nowMs()）。
     ///   显式传入而不是内部取 Date()，否则「孩子改系统时钟」这条没法测。
     public static func decide(_ state: SharedState, nowMs: Int64) -> GateDecision {
-        guard let authorization = state.authorization, authorization.isApproved else {
+        // 授权按「两个进程任一批准」判：ad-hoc 签名的包里主 App 与扩展的签名标识不同，
+        // 扩展问系统会得到 notDetermined，而排监控时系统认的是主 App 那份批准
+        // （startMonitoring 没抛错、回调一路来，就是批准过的凭据）。
+        // 只信扩展那格会把闸门永久锁死；只信主 App 那格又会在家长真的撤销后不落盾——
+        // 所以取并集，并且落盾之后由 ShieldWriter 的回读决定"到底落没落"，不靠这里的布尔。
+        let appApproved = state.authorization?.isApproved == true
+        let extensionApproved = state.extensionAuthorizationRaw == "approved"
+        guard appApproved || extensionApproved else {
             return .cannotEnforce(.notAuthorized)
         }
         guard let selection = state.selectionData, !selection.isEmpty else {

@@ -75,9 +75,9 @@ final class DeviceActivityMonitorExtension: DeviceActivityMonitor {
                        level: liveStatus == .approved ? .info : .error,
                        nowMs: Int64(Date().timeIntervalSince1970 * 1000))
         let result = StateStore.mutate { state in
-            state.authorization = AuthorizationState(
-                raw: liveStatus == .approved ? "approved" : "notApproved",
-                checkedAtMs: state.nowMs())
+            // 只写扩展自己那一格。以前这里覆写 `authorization`，等于把主 App 批下来的
+            // 授权按扩展的视角抹掉——ad-hoc 签名下扩展问系统永远问不到。
+            state.extensionAuthorizationRaw = liveStatus == .approved ? "approved" : String(describing: liveStatus)
             decision = GatePolicy.decide(state, nowMs: state.nowMs())
             didWriteShield = ShieldWriter.reconcile(decision: decision, state: &state)
         }
