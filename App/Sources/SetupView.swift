@@ -73,8 +73,14 @@ struct SetupView: View {
             }
             .buttonStyle(PrimaryButtonStyle(disabled: model.busy))
             .disabled(model.busy)
+            // 上面那个勾读的是扩展覆写后的账本，这一行才是主 App 当场问系统问到的。
+            // 两格不一致，就说明卡的是「扩展看不到授权」而不是「没签」。
+            Text(model.appAuthorizationNote)
+                .font(.system(size: Theme.Text.label))
+                .foregroundStyle(Theme.Palette.inkSoft)
         }
         .card()
+        .task { model.probeAuthorization() }
     }
 
     private var selectionCard: some View {

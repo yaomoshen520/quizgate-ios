@@ -8,12 +8,16 @@ import QuizGateKit
 /// 一条硬约束（这个是真的）：监控进行中**不能改阈值**，必须 stop → 重配 → start。
 /// 所以每次答对开新一轮都要走全流程。
 ///
-/// 旧注释在这里写过「最小监控区间 15 分钟，来自 SDK 签名不是猜的」——那句没有出处。
+/// 旧注释在这里写过「最小监控区间 15 分钟，来自 SDK 签名不是猜的」——那句当时没有出处，
 /// 2026-11-09 把苹果 DeviceActivity 的符号页全扫过一遍（DeviceActivitySchedule、
 /// DeviceActivityEvent 及其 threshold/init、Center.startMonitoring、Monitor 回调），
 /// 没有任何一处提到分钟级下限；社区代码里 `warningTime: DateComponents(minute: 1)`
 /// 是常见写法。真正的约束是**精度不是下限**：苹果自己的帮助文档说到的用量可能
 /// 偏差 5-10 分钟，所以阈值设得再小，落盾时刻也会晚几分钟，这件事在 UI 上讲清楚。
+///
+/// 2026-12-15 补一刀，把「没有下限」这半句限定住：**阈值**确实没有文档下限，
+/// 但**区间长度**有——23:45 排一个只剩 14 分钟的窗口，系统直接抛
+/// "The activity's schedule is too short"，那一轮等于没装表。见 minimumCycleWindowSeconds。
 ///
 /// 同日第二处更正（原来这里的阶梯是错的）：阈值事件是「单调跨过」语义，同一个活动名
 /// 同一个事件名一天只来一次，而且系统盯的是**区间起点之后**的累计用量。以前每轮都用
@@ -28,6 +32,9 @@ final class MonitoringController {
 
     /// 阈值 0 或负数在上一层已经当「规则没开」处理了，这里只防除零式的空阶梯。
     static let minimumStepMinutes = 1
+    /// 本轮区间的最小长度。15 分钟不是从文档里抄的，是 2026-12-15 那趟
+    /// 「The activity's schedule is too short」实测出来的：23:45 排到 23:59（14 分钟）被拒。
+    static let minimumCycleWindowSeconds = 15 * 60
     /// 一轮之内的阶梯档数。落盾只需要第 1 档，后面的档只是让首页倒计时能动起来，
     /// 所以这个数不再需要覆盖 dailyLimitMinutes（那是 dayActivity 的活），
     /// 也再也不会出现「阶梯烧完 → 当天永不落盾」——下一轮换名字重新开始。
@@ -74,11 +81,31 @@ final class MonitoringController {
 
         // 本轮：从现在开始、到今晚结束的一次性区间。repeats=false 是有意的——
         // 重复的每日区间正是旧版那个「答对之后系统那边永不重开」的根因。
-        let cycleSchedule = DeviceActivitySchedule(
-            intervalStart: Calendar.current.dateComponents([.hour, .minute, .second], from: start),
-            intervalEnd: DateComponents(hour: 23, minute: 59),
-            repeats: false
-        )
+        //
+        // 这个终点自身有下限：2026-12-15 23:45 那一轮被系统当场拒了
+        // （"The activity's schedule is too short"），当时距 23:59 只剩 14 分钟。
+        // 剩余不够就把终点顺延到起点之后 Self.minimumCycleWindowSeconds；跨午夜时
+        // 必须改用完整日期分量表达，只给时分会让终点落回起点之前。
+        let midnight = Calendar.current.date(bySettingHour: 23, minute: 59, second: 0, of: start) ?? start
+        let cycleSchedule: DeviceActivitySchedule
+        if midnight.timeIntervalSince(start) >= TimeInterval(Self.minimumCycleWindowSeconds) {
+            cycleSchedule = DeviceActivitySchedule(
+                intervalStart: Calendar.current.dateComponents([.hour, .minute, .second], from: start),
+                intervalEnd: DateComponents(hour: 23, minute: 59),
+                repeats: false
+            )
+        } else {
+            let end = start.addingTimeInterval(TimeInterval(Self.minimumCycleWindowSeconds))
+            cycleSchedule = DeviceActivitySchedule(
+                intervalStart: Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: start),
+                intervalEnd: Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: end),
+                repeats: false
+            )
+            DiagLog.record("monitor",
+                           "距午夜不足 " + String(Self.minimumCycleWindowSeconds / 60)
+                               + " 分钟，本轮区间顺延到 " + end.formatted(date: .omitted, time: .standard),
+                           level: .warn)
+        }
 
         var events: [DeviceActivityEvent.Name: DeviceActivityEvent] = [:]
         for index in 0..<Self.maxEvents {

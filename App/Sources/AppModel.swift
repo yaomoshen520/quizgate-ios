@@ -43,6 +43,10 @@ final class AppModel: ObservableObject {
     /// 这一格必须有：「提示不准时」和「压根没排上」在家长后台长得一模一样，
     /// 而这两件事的修法完全不同（前者是通道天花板，后者是权限没给）。
     @Published var promptNote = "到点提示还没排"
+    /// 主 App 自己向系统核实到的授权读数。账本里那一格 `authorization` 是扩展每轮回调按
+    /// 它自己的视角覆写的，所以页面那个勾分不清「家长没签成」还是「签成了但扩展看不到」，
+    /// 而这两种的修法相反。这一行只由主 App 写，专门用来把两种情况分开。
+    @Published var appAuthorizationNote = "还没向系统核实过授权"
 
     /// VPN 掐网通道的最新一句话，直接由 VpnCutoff 喂。首页那一行和 tag=vpn 日志同源。
     @Published var vpnNote = "VPN 通道还没试过"
@@ -345,6 +349,30 @@ final class AppModel: ObservableObject {
             // 就是这句话，看不到就得重来一轮。
             banner = "没有拿到屏幕使用时间授权，闸门现在拦不住任何 App（\(error.localizedDescription)）"
         }
+        // 两条分支都要再核实一次：requestAuthorization 没抛错不等于系统真把授权记在了
+        // 这个包名下——侧载那格观测到的形状正是「调用全绿、状态查不到」。
+        probeAuthorization()
+    }
+
+    /// 主 App 侧的授权核实。刻意**不**写 `state.authorization`：那一格归扩展覆写，
+    /// 两边各写各的才看得出分歧；分歧本身就是"落不了盾"的根因候选。
+    func probeAuthorization() {
+        let status = AuthorizationCenter.shared.authorizationStatus
+        let raw: String
+        switch status {
+        case .approved: raw = "approved"
+        case .denied: raw = "denied"
+        case .notDetermined: raw = "notDetermined"
+        @unknown default: raw = "unknown"
+        }
+        appAuthorizationNote = "主 App 侧核实：" + raw
+        let extensionSays = state.authorization?.raw ?? "空"
+        DiagLog.record("auth", "主App侧核实 status=" + raw + " 账本(扩展侧)=" + extensionSays,
+                       level: raw == "approved" && extensionSays != "approved" ? .error : .info)
+        guard raw == "approved", extensionSays != "approved" else { return }
+        // 只有分歧才上报：这条本身就是"闸门拦不住"的一个真原因，进告警不算噪音。
+        reportGateEvent(kind: .gateInterrupted,
+                        detail: "主App侧已批准，扩展侧记的是「\(extensionSays)」——落盾按扩展的答复停手了")
     }
 
     /// 家长在孩子这台机器上选完 App 之后调。
