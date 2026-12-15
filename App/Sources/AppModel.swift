@@ -167,8 +167,9 @@ final class AppModel: ObservableObject {
             DiagLog.record("state", "本地状态读不出来：" + reason + "，盾牌保持原样", level: .error)
         }
         // 装扮槽位仍以下一心跳为准，但颜色必须先恢复，避免重启后到下一次心跳前退回原色。
-        wornOutfit.mainColor = state.outfitMainColor
-        wornOutfit.bellyColor = state.outfitBellyColor
+        // 生成出来的字段是非可选 String（空串＝跟物种类默认色），所以 nil 要落成空串而不是直接赋。
+        wornOutfit.mainColor = state.outfitMainColor ?? ""
+        wornOutfit.bellyColor = state.outfitBellyColor ?? ""
         if let restored = SelectionArchive.decode(state.selectionData) {
             // includeEntireCategory 是 let，只能在 init 时定；旧存档是 false（红果被合并成
             // 了分类令牌）。重建一份 true 的并搬回令牌，下次「重新选择」时选择器才会把
