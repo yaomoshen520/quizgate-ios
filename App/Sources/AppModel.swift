@@ -179,6 +179,8 @@ final class AppModel: ObservableObject {
             expanded.webDomainTokens = restored.webDomainTokens
             selection = expanded
         }
+        completedQuestions = state.quizCompletedCount ?? 0
+        roundTotal = state.quizRoundTotal ?? min(3, max(1, state.rule?.quizQuestionCount ?? 1))
         refreshChannelNote()
     }
 
@@ -247,7 +249,10 @@ final class AppModel: ObservableObject {
             return
         }
         let dueMs = started + Int64(rule.thresholdMinutes) * 60_000
-        ShieldPrompt.scheduleDue(dueMs: dueMs, nowMs: state.nowMs()) { [weak self] _, text in
+        let total = state.quizRoundTotal ?? rule.quizQuestionCount ?? 1
+        let completed = state.quizCompletedCount ?? 0
+        let remaining = max(1, total - completed)
+        ShieldPrompt.scheduleDue(dueMs: dueMs, nowMs: state.nowMs(), remaining: remaining) { [weak self] _, text in
             self?.promptNote = text
         }
     }
@@ -575,9 +580,14 @@ final class AppModel: ObservableObject {
         defer { loadingQuestion = false }
         if let commandTrace { quizTrace = commandTrace }
         else if question == nil || answeredCorrect { quizTrace = UUID().uuidString.lowercased() }
-        if question == nil || answeredCorrect {
+        let hasPartialRound = (state.quizCompletedCount ?? 0) > 0
+            && (state.quizCompletedCount ?? 0) < (state.quizRoundTotal ?? 1)
+        if (question == nil || answeredCorrect) && !hasPartialRound {
             completedQuestions = 0
             roundTotal = min(3, max(1, state.rule?.quizQuestionCount ?? 1))
+            state.quizRoundTotal = roundTotal
+            state.quizCompletedCount = 0
+            persist()
         }
         guard let token = state.deviceToken, let api else {
             banner = "还没登记到服务器，先连一次网络"
@@ -625,7 +635,10 @@ final class AppModel: ObservableObject {
         applyServerTime(reply.serverTimeMs)
         if reply.hasRule {
             state.rule = mapRule(reply.rule)
-            if completedQuestions == 0 { roundTotal = min(3, max(1, state.rule?.quizQuestionCount ?? 1)) }
+            if completedQuestions == 0 {
+                roundTotal = min(3, max(1, state.rule?.quizQuestionCount ?? 1))
+                state.quizRoundTotal = roundTotal
+            }
         }
         persist()
         // 「服务端没题可给」和「给了一道题」是两个世界：没有这道判断时，空应答会被当成
@@ -707,11 +720,13 @@ final class AppModel: ObservableObject {
                 state.ledger.correctCount += 1
                 if completedQuestions + 1 < roundTotal {
                     completedQuestions += 1
+                    state.quizCompletedCount = completedQuestions
                     state.ledger.lastQuestionId = question.questionID
                     state.ledger.lastKnowledgePoint = nil
                     if reply.hasAchievement { achievement = reply.achievement }
                     explanation = "答对了，继续下一题。"
                     persist()
+                    scheduleCurrentCyclePrompt()
                     await loadQuestion()
                     return
                 }
@@ -723,6 +738,8 @@ final class AppModel: ObservableObject {
                 }
                 state.ledger.lastQuestionId = nil
                 state.ledger.lastKnowledgePoint = nil
+                state.quizRoundTotal = nil
+                state.quizCompletedCount = nil
                 answeredCorrect = true
                 explanation = nil
                 pointsEarned = reply.pointsEarned

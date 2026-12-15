@@ -7,43 +7,38 @@ import QuizGateKit
 ///
 /// 这里**不做解盾**。解盾的唯一条件是「在主 App 里答对题」，
 /// 如果点一下按钮就放行，整个闸门等于没有。
-///
-/// 签名是照着 iOS 26.5 的 ManagedSettings.swiftinterface 写的：
-/// handle(action:for:completionHandler:) 返回 Void，答案靠回调交回系统；
-/// 之前按「同步 return ShieldActionResponse」写，系统里根本没有这个要求，
-/// 于是三个 override 全部报 does not override any method from its superclass。
 final class ShieldActionExtension: ShieldActionDelegate {
 
     override func handle(action: ShieldAction,
                          for application: ApplicationToken,
                          completionHandler: @escaping (ShieldActionResponse) -> Void) {
-        complete(completionHandler)
+        complete(action: action, completionHandler: completionHandler)
     }
 
     override func handle(action: ShieldAction,
                          for category: ActivityCategoryToken,
                          completionHandler: @escaping (ShieldActionResponse) -> Void) {
-        complete(completionHandler)
+        complete(action: action, completionHandler: completionHandler)
     }
 
     override func handle(action: ShieldAction,
                          for webDomain: WebDomainToken,
                          completionHandler: @escaping (ShieldActionResponse) -> Void) {
-        complete(completionHandler)
+        complete(action: action, completionHandler: completionHandler)
     }
 
     /// 每条路径都必须且只能回调一次：不回调盾牌卡住，回调两次系统侧行为未定义。
-    private func complete(_ completionHandler: (ShieldActionResponse) -> Void) {
-        // 只记一笔「孩子撞到了盾牌」，让主 App 下次前台时补报给家长。
-        // extension 里发网络只能 fire-and-forget，所以这里优先落盘。
+    private func complete(action: ShieldAction,
+                          completionHandler: (ShieldActionResponse) -> Void) {
+        let detail = describe(action)
         StateStore.mutate { state in
-            state.recordFault("孩子点开了被挡的 App，等待答题")
-            DiagLog.record("shield", "盾牌被点开，进程 \(Bundle.main.bundleIdentifier ?? "?")",
+            state.recordFault(detail)
+            DiagLog.record("shield", "盾牌按钮 \(String(describing: action))，进程 \(Bundle.main.bundleIdentifier ?? "?")",
                            level: .warn, nowMs: state.nowMs())
             OutboxStore.enqueue(
                 PendingReport(
                     path: "gate-event",
-                    payload: (try? shieldTappedRequest(state: state).serializedData()) ?? Data(),
+                    payload: (try? shieldTappedRequest(state: state, detail: detail).serializedData()) ?? Data(),
                     createdAtMs: state.nowMs()
                 ),
                 to: AppGroup.defaults ?? UserDefaults.standard
@@ -62,12 +57,23 @@ final class ShieldActionExtension: ShieldActionDelegate {
         completionHandler(.close)
     }
 
-    private func shieldTappedRequest(state: SharedState) -> Quizgate_GateEventReportRequest {
+    private func describe(_ action: ShieldAction) -> String {
+        switch action {
+        case .primaryButtonPressed: return "孩子点击了盾牌上的「关闭并去答题」"
+        case .secondaryButtonPressed: return "孩子点击了盾牌上的「关闭 App」"
+        case .firstSecondarySubmenuItemPressed: return "孩子点击了盾牌次按钮的第一项"
+        case .secondSecondarySubmenuItemPressed: return "孩子点击了盾牌次按钮的第二项"
+        case .thirdSecondarySubmenuItemPressed: return "孩子点击了盾牌次按钮的第三项"
+        @unknown default: return "孩子点击了盾牌上的未知按钮"
+        }
+    }
+
+    private func shieldTappedRequest(state: SharedState, detail: String) -> Quizgate_GateEventReportRequest {
         var event = Quizgate_GateEvent()
         event.eventID = UUID().uuidString
         event.kind = .gateInterrupted
         event.occurredAtMs = state.nowMs()
-        event.detail = "孩子撞到了盾牌，还没答题"
+        event.detail = detail
         var request = Quizgate_GateEventReportRequest()
         request.events = [event]
         return request

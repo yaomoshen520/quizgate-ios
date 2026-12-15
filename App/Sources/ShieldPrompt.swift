@@ -122,7 +122,7 @@ enum ShieldPrompt {
     /// - Parameter dueMs: 本轮阈值到点的时刻（服务器时间基准）。
     ///   传的是**时间差**，不是绝对时刻：触发器量的是设备墙钟，而我们那套时钟换算只存在于
     ///   `state.nowMs()` 里。两边各自换算会引入孩子改系统时钟的口子，用差值就没这件事。
-    static func scheduleDue(dueMs: Int64, nowMs: Int64,
+    static func scheduleDue(dueMs: Int64, nowMs: Int64, remaining: Int,
                             completion: ((Bool, String) -> Void)? = nil) {
         let seconds = Double(dueMs - nowMs) / 1000
         guard seconds >= 1 else {
@@ -135,7 +135,7 @@ enum ShieldPrompt {
         }
         let content = UNMutableNotificationContent()
         content.title = "这一轮到时间了"
-        content.body = "打开 QuizGate 答对一道题，就能接着玩。"
+        content.body = "打开 QuizGate 答对 \(max(1, remaining)) 道题，就能接着玩。"
         // 这一声刻意带声音，和盾牌那条相反：孩子此刻在别的 App 里，横幅可能直接被划走，
         // 声音是唯一还能追上他的那一下。
         content.sound = .default

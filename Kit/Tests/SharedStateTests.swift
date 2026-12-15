@@ -37,6 +37,8 @@ final class SharedStateTests: XCTestCase {
         state.selectionData = Data([0xDE, 0xAD, 0xBE, 0xEF])
         state.outfitMainColor = "#5fe3b3"
         state.outfitBellyColor = "#dcfff0"
+        state.quizRoundTotal = 3
+        state.quizCompletedCount = 2
         XCTAssertTrue(StateStore.save(state, to: defaults))
 
         guard case .ok(let loaded) = StateStore.load(from: defaults) else {
@@ -63,10 +65,14 @@ final class SharedStateTests: XCTestCase {
         stripped.removeValue(forKey: "dailyLimitReachedOnDay")
         stripped.removeValue(forKey: "outfitMainColor")
         stripped.removeValue(forKey: "outfitBellyColor")
+        stripped.removeValue(forKey: "quizRoundTotal")
+        stripped.removeValue(forKey: "quizCompletedCount")
         XCTAssertNil(stripped["monitoringActivity"])
         XCTAssertNil(stripped["dailyLimitReachedOnDay"])
         XCTAssertNil(stripped["outfitMainColor"])
         XCTAssertNil(stripped["outfitBellyColor"])
+        XCTAssertNil(stripped["quizRoundTotal"])
+        XCTAssertNil(stripped["quizCompletedCount"])
         XCTAssertNotNil(stripped["schemaVersion"], "反例前提：这仍是当前版本的 payload，不是靠版本不符混过去的")
         XCTAssertNotNil(stripped["installId"], "反例前提：除了这些可选键，payload 本身是完整的")
         defaults.set(try JSONSerialization.data(withJSONObject: stripped),
@@ -79,6 +85,8 @@ final class SharedStateTests: XCTestCase {
         XCTAssertNil(loaded.dailyLimitReachedOnDay)
         XCTAssertNil(loaded.outfitMainColor)
         XCTAssertNil(loaded.outfitBellyColor)
+        XCTAssertNil(loaded.quizRoundTotal)
+        XCTAssertNil(loaded.quizCompletedCount)
         XCTAssertEqual(loaded.deviceToken, "token-old")
         XCTAssertEqual(loaded.ledger.playedMs, 120_000)
 

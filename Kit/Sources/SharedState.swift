@@ -126,6 +126,10 @@ public struct SharedState: Codable, Equatable, Sendable {
     /// 保证旧 payload 无需升 schemaVersion 也能继续解码。
     public var outfitMainColor: String?
     public var outfitBellyColor: String?
+    /// 本轮答题进度。Shield 扩展只能读 App Group，不能等主 App 活着才更新，
+    /// 所以这两个字段是拦截页显示剩余题数的唯一事实来源。
+    public var quizRoundTotal: Int?
+    public var quizCompletedCount: Int?
 
     public init(installId: String = UUID().uuidString) {
         self.schemaVersion = Self.currentSchemaVersion
@@ -149,6 +153,8 @@ public struct SharedState: Codable, Equatable, Sendable {
         self.avatarId = nil
         self.outfitMainColor = nil
         self.outfitBellyColor = nil
+        self.quizRoundTotal = nil
+        self.quizCompletedCount = nil
     }
 
     public func nowMs() -> Int64 {

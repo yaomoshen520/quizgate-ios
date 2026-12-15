@@ -79,10 +79,14 @@ private final class FixtureProtocol: URLProtocol {
             await model.submitAnswer(index: 0)
             XCTAssertFalse(model.answeredCorrect)
             XCTAssertEqual(model.completedQuestions, count)
+            XCTAssertEqual(model.state.quizCompletedCount, count)
+            XCTAssertEqual(model.state.quizRoundTotal, 3)
             XCTAssertNil(model.state.ledger.unlockUntilMs)
         }
         await model.submitAnswer(index: 0)
         XCTAssertTrue(model.answeredCorrect)
+        XCTAssertNil(model.state.quizRoundTotal)
+        XCTAssertNil(model.state.quizCompletedCount)
     }
 
     func testPetColorsSurviveShopWearDressAndRendererBridge() async throws {
