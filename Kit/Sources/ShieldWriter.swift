@@ -31,11 +31,14 @@ public enum ShieldWriter {
         let appCount = selection.applicationTokens.count
         let catCount = selection.categoryTokens.count
         let webCount = selection.webDomainTokens.count
-        store.shield.applications = selection.applicationTokens
-        store.shield.applicationCategories = selection.categoryTokens.isEmpty
+        // 三格各自"没有令牌就写 nil"，不能写空集合：空集合是对系统说"这一类我要屏蔽 0 个"，
+        // 而按苹果语义那就是不屏蔽。2026-12-16 家长全选"所有 App 与类别"时 applicationTokens
+        // 是空的，我们照写空集，结果库里报已落盾、屏幕上图标一个都没暗。
+        store.shield.applications = appCount == 0 ? nil : selection.applicationTokens
+        store.shield.applicationCategories = catCount == 0
             ? nil
             : .specific(selection.categoryTokens)
-        store.shield.webDomains = selection.webDomainTokens
+        store.shield.webDomains = webCount == 0 ? nil : selection.webDomainTokens
         // 写后回读：store 的属性由系统 daemon  backing。设进去再读出来若对不上，
         // 就是 daemon 没认这次写（侧载/provisioning 那一层），不是我们没写。
         // 这是「写了但系统不执行」在本机唯一拿得到的读数。

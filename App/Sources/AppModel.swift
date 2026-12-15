@@ -374,7 +374,7 @@ final class AppModel: ObservableObject {
         guard raw == "approved", extensionSays != "approved" else { return }
         // 只有分歧才上报：这条本身就是"闸门拦不住"的一个真原因，进告警不算噪音。
         reportGateEvent(kind: .gateInterrupted,
-                        detail: "主App侧已批准，扩展侧记的是「\(extensionSays)」——落盾按扩展的答复停手了")
+                        detail: "主App侧已批准，扩展侧记的是「\(extensionSays)」——落盾改用两侧并集，不再被这一格单独否决")
     }
 
     /// 家长在孩子这台机器上选完 App 之后调。
