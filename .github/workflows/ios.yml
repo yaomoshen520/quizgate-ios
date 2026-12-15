@@ -210,18 +210,24 @@ jobs:
   #
   # 这里刻意不写 needs: build-and-test：macos-15 现在排队要等到超时被取消，
   # 串联等于把打包丢到队伍最尾巴（695a73b 的 ipa 排队 15m56s 后 runner 未分配即被砍）。
-  # 并联的两个 job 各自抢一台机器，谁先拿到谁先跑。
-  # 少了这道闸不会让坏包上线：本 job 自己用 Release 重编一遍，编译或签名断言挂了
-  # 就走不到最后那步 release 覆盖，旧资产原地留着。
+  #
+  # matrix 三张票是 12-16 凌晨加的：并联并没有多来机器。d4ca9d6 那一轮 02:37 只分到一台，
+  # 给了测试 job，ipa 排到 02:48 仍是 runner=无被砍；d24c605 把测试关掉让槽，ipa 又空排 16 分钟。
+  # 同一个提交编三份字节等价，排队是抽奖 ⇒ 一次投三张，抢到任意一张就能出包。
+  # 三腿都不自己发 release，只上传 artifact；发布交给下面 publish（ubuntu，不缺额度），
+  # 免得两条腿同时对滚动 release 做 --clobber 把资产写坏。
   # ------------------------------------------------------------------
   ipa:
     if: github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        slot: [1, 2, 3]
+    name: package ipa (slot ${{ matrix.slot }})
     runs-on: macos-15
     timeout-minutes: 40
-    # 只为了给下面那步滚动 release：Actions 的 artifact 下载端点要登录态，
-    # 装包/拉包的人就得经手一次令牌；release 资产是匿名可下的。
     permissions:
-      contents: write
+      contents: read
 
     steps:
       - uses: actions/checkout@v4
@@ -454,12 +460,62 @@ jobs:
           shasum -a 256 QuizGate.ipa
 
       - name: Upload artifact
+        # 名字带 slot：三腿同名会互相顶掉，分不清哪枚是谁编的。
         uses: actions/upload-artifact@v4
         with:
-          name: QuizGate-trollstore-ios
+          name: QuizGate-ipa-slot-${{ matrix.slot }}
           path: QuizGate.ipa
-          retention-days: 30
+          retention-days: 7
           if-no-files-found: error
+
+  # ------------------------------------------------------------------
+  # 发布：把三腿里任意一枚编成功的 ipa 顶到滚动 release。
+  # 为什么单独一个 job 且跑 ubuntu：macOS 额度才是瓶颈，ubuntu 随到随有；
+  # 而且 gh release upload --clobber 是「先删后传」，两腿同时发会留下 404 的窗口。
+  # if: always() 是必须的——三腿里两腿排队被砍、一腿成功时，整个 ipa job 记的是 failure，
+  # 不带 always() 就永远不会发布，而恰恰这种「部分成功」是最常见的形状。
+  # ------------------------------------------------------------------
+  publish:
+    if: github.ref == 'refs/heads/main' && always()
+    needs: ipa
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: QuizGate-ipa-slot-1
+          path: out1
+        continue-on-error: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: QuizGate-ipa-slot-2
+          path: out2
+        continue-on-error: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: QuizGate-ipa-slot-3
+          path: out3
+        continue-on-error: true
+
+      - name: Pick one built ipa
+        run: |
+          set -e
+          found=""
+          for d in out1 out2 out3; do
+            if [ -f "$d/QuizGate.ipa" ]; then found="$d/QuizGate.ipa"; break; fi
+          done
+          [ -n "$found" ] || { echo "三腿没有一枚产出 ipa（大概率全在排队时被砍），本轮不发布" >&2; exit 1; }
+          # 拿到的必须是真 ipa：只数 Payload 里的 appex，别用文件大小猜。
+          unzip -l "$found" | grep -q "Payload/QuizGate.app/Info.plist" \
+            || { echo "$found 里没有 Info.plist，不是完整包" >&2; exit 1; }
+          n=$(unzip -l "$found" | grep -oE 'PlugIns/[^/]+\.appex/' | sort -u | grep -c .)
+          echo "选中 $found，appex $n 枚"
+          [ "$n" -eq 4 ] || { echo "不是恰好 4 枚 extension，发出去也是哑包" >&2; exit 1; }
+          cp "$found" QuizGate.ipa
+          ls -l QuizGate.ipa
+          sha256sum QuizGate.ipa
 
       - name: Publish rolling release (anonymous download)
         # 固定 tag `ios-build` 的滚动 release：每轮把 ipa 换成最新那枚，URL 永远是同一个。
@@ -484,6 +540,7 @@ jobs:
           code=$(curl -so /dev/null -w '%{http_code}' -I "$URL")
           echo "HTTP $code  $URL"
           [ "$code" = "302" ] || { echo "匿名下载没通过（期望 302，拿到 $code）" >&2; exit 1; }
+
           sha256=$(shasum -a 256 QuizGate.ipa | cut -d' ' -f1)
           bytes=$(wc -c < QuizGate.ipa | tr -d ' ')
           # 这两行是判据：拉包的一方拿 sha256 比对自己手里的字节，才知道是不是本轮那枚。
