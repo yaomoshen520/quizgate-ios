@@ -147,8 +147,9 @@ struct PetRoom: View {
         pet = id
         var next = id == state.activePetID ? state.outfit : Quizgate_PetOutfit()
         if id != state.activePetID {
-            next.mainColor = draft.mainColor ?? model.state.outfitMainColor
-            next.bellyColor = draft.bellyColor ?? model.state.outfitBellyColor
+            // 生成出来的颜色是非可选 String，「没选过」和「显式清空」都是空串，这里按空串回落本机配色。
+            next.mainColor = draft.mainColor.isEmpty ? (model.state.outfitMainColor ?? "") : draft.mainColor
+            next.bellyColor = draft.bellyColor.isEmpty ? (model.state.outfitBellyColor ?? "") : draft.bellyColor
         }
         draft = next
     }

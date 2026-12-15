@@ -91,6 +91,7 @@ jobs:
               -configuration Debug \
               -destination 'generic/platform=iOS Simulator' \
               -clonedSourcePackagesDirPath SourcePackages \
+              SWIFT_COMPILATION_MODE=wholemodule \
               CODE_SIGNING_ALLOWED=NO \
               build > "build-$name.log" 2>&1
             status=$?
