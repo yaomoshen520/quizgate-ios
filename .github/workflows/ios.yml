@@ -200,10 +200,15 @@ jobs:
   # 能不走证书的原因：TrollStore 绕过的是「必须有描述文件」这一层，不是「必须有签名」，
   # 所以这里做的是 ad-hoc 签名（identity = "-"）+ 把我们自己的 entitlements 塞进去。
   # 证书、App Store、TestFlight 一概不碰。
+  #
+  # 这里刻意不写 needs: build-and-test：macos-15 现在排队要等到超时被取消，
+  # 串联等于把打包丢到队伍最尾巴（695a73b 的 ipa 排队 15m56s 后 runner 未分配即被砍）。
+  # 并联的两个 job 各自抢一台机器，谁先拿到谁先跑。
+  # 少了这道闸不会让坏包上线：本 job 自己用 Release 重编一遍，编译或签名断言挂了
+  # 就走不到最后那步 release 覆盖，旧资产原地留着。
   # ------------------------------------------------------------------
   ipa:
     if: github.ref == 'refs/heads/main'
-    needs: build-and-test
     runs-on: macos-15
     timeout-minutes: 40
     # 只为了给下面那步滚动 release：Actions 的 artifact 下载端点要登录态，
