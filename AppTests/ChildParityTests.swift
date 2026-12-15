@@ -10,6 +10,26 @@ private final class FixtureProtocol: URLProtocol {
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func stopLoading() {}
+
+    /// 取请求体。只读 `httpBody` 会拿到 nil：URLSession 在把请求交给 URLProtocol 之前，
+    /// 可能已经把整段 body 挪进 `httpBodyStream`，于是"App 有没有把配色发出去"这条断言
+    /// 会静默地什么都验不到（12-15 那趟 CI 就是这么红的）。
+    private static func bodyBytes(from request: URLRequest) -> Data? {
+        if let body = request.httpBody { return body }
+        guard let stream = request.httpBodyStream else { return nil }
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        let capacity = 4096
+        let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: capacity)
+        defer { buffer.deallocate() }
+        while stream.hasBytesAvailable {
+            let read = stream.read(buffer, maxLength: capacity)
+            if read <= 0 { break }
+            data.append(buffer, count: read)
+        }
+        return data
+    }
     override func startLoading() {
         let path = request.url!.lastPathComponent
         var data = Data()
@@ -27,7 +47,7 @@ private final class FixtureProtocol: URLProtocol {
             reply.pointsEarned = 3
             data = try! reply.serializedData()
         } else if ["pet-shop", "pet-wear", "pet-outfit", "pet-redeem", "pet-accessory-redeem"].contains(path) {
-            if path == "pet-outfit", let body = request.httpBody {
+            if path == "pet-outfit", let body = FixtureProtocol.bodyBytes(from: request) {
                 FixtureProtocol.lastSavedOutfit = try? Quizgate_SavePetOutfitRequest(serializedData: body).outfit
             }
             var reply = Quizgate_PetStateReply()
@@ -110,7 +130,8 @@ private final class FixtureProtocol: URLProtocol {
         save.outfit = worn.outfit
         let dressed = try await api.post("pet-outfit", token: token, request: save,
                                          reply: Quizgate_PetStateReply.self)
-        let sent = try XCTUnwrap(FixtureProtocol.lastSavedOutfit)
+        let sent = try XCTUnwrap(FixtureProtocol.lastSavedOutfit,
+                                 "夹具没抓到 pet-outfit 的请求体：httpBody 与 httpBodyStream 都是空")
         XCTAssertEqual(sent.mainColor, "#5fe3b3")
         XCTAssertEqual(sent.bellyColor, "#dcfff0")
         XCTAssertEqual(dressed.outfit.mainColor, "#5fe3b3")
