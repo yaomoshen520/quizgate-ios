@@ -12,6 +12,31 @@ import QuizGateKit
 /// - 回调一返回进程随时结束，网络只能 fire-and-forget，重要上报进 Outbox 由主 App 补。
 final class DeviceActivityMonitorExtension: DeviceActivityMonitor {
 
+    /// 官方语义：`authorizationStatus` 只在**本进程**调用过 `requestAuthorization` 成功之后才被设置，
+    /// 而且"your app exits"之后要重设。扩展从没调过 → 它读到的一直是 notDetermined，
+    /// 而 2026-12-16 实测到：同一个"该落盾"的决策下，隧道掐网生效、盾牌却不落 —— 写盾的这个进程
+    /// 没被点亮，是最直接的解释。已授权时这条不会再弹窗。
+    override init() {
+        super.init()
+        Task {
+            var lastError = ""
+            for member in [FamilyControlsMember.individual, .child] {
+                do {
+                    try await AuthorizationCenter.shared.requestAuthorization(for: member)
+                    let raw = String(describing: AuthorizationCenter.shared.authorizationStatus)
+                    StateStore.mutate { $0.extensionAuthorizationRaw = raw }
+                    DiagLog.record("monitor", "扩展进程内申请授权成功 member=\(member) status=" + raw,
+                                   level: .warn)
+                    return
+                } catch {
+                    lastError = "\(member): \(error.localizedDescription)"
+                }
+            }
+            StateStore.mutate { $0.extensionAuthorizationRaw = "requestFailed" }
+            DiagLog.record("monitor", "扩展进程内申请授权失败 " + lastError, level: .error)
+        }
+    }
+
     override func intervalDidStart(for activity: DeviceActivityName) {
         recompute(reason: "intervalDidStart(\(activity.rawValue))")
     }
