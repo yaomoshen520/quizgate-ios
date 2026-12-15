@@ -10,7 +10,7 @@ jobs:
   build-and-test:
     # 公开仓库的标准 macOS runner 免费。这一步只证明「编得过 + 纯逻辑单测过」，
     # 不签名、不出 ipa —— 真实屏蔽与阈值回调在模拟器上测不了，必须真机。
-    runs-on: macos-14
+    runs-on: macos-13
     timeout-minutes: 40
 
     steps:
@@ -203,7 +203,7 @@ jobs:
   ipa:
     if: github.ref == 'refs/heads/main'
     needs: build-and-test
-    runs-on: macos-14
+    runs-on: macos-13
     timeout-minutes: 40
     # 只为了给下面那步滚动 release：Actions 的 artifact 下载端点要登录态，
     # 装包/拉包的人就得经手一次令牌；release 资产是匿名可下的。
