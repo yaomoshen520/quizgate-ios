@@ -61,7 +61,7 @@ final class GatePolicyTests: XCTestCase {
 
     /// 177 真机的落盘形状：扩展写的是 `String(describing:)` 的产物，iOS 16 给的是大写「Approved」。
     /// 按字面比 "approved" 的话，这一格永远读成未授权，判定整条停在 notAuthorized ——
-    /// 现场就是"盾牌不落、VPN intent reason=cannotEnforce.notAuthorized"，而授权页面上明明显示已批准。
+    /// 现场就是"盾牌不落、判定整条停在 cannotEnforce.notAuthorized"，而授权页面上明明显示已批准。
     func testExtensionSideCapitalizedApprovedCountsAsAuthorized() {
         var state = approvedState(threshold: 30, playedMs: 30 * 60_000)
         state.authorization = nil

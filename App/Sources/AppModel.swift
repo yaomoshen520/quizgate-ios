@@ -29,9 +29,9 @@ final class AppModel: ObservableObject {
     @Published var pointsEarned: Int32 = 0
     @Published var achievement: Quizgate_AchievementState?
     @Published var newBadges: [String] = []
-    // includeEntireCategory=true：iOS 选择器会把单选 App 悄悄合并成分类令牌（kingstinct #95），
-    // 而分类令牌落盾会被系统拒收（实测回读 nil）。这个开关让选择器即使合并成分类，
-    // 也把分类里的 App 令牌一并吐出来，好让我们走「按 App 落盾」这条系统认的主路径。
+    // includeEntireCategory=true：iOS 选择器会把单选 App 悄悄合并成分类令牌（kingstinct #95）。
+    // 开了它，选择器即使合并成分类也会把分类里的 App 令牌一并吐出来，
+    // 而落盾只写 App 令牌那一格（分类令牌实测被系统拒收，回读 nil）。
     @Published var selection = FamilyActivitySelection(includeEntireCategory: true)
     @Published var showSelectionPicker = false
     @Published var monitoringNote: String?
@@ -48,14 +48,6 @@ final class AppModel: ObservableObject {
     /// 而这两种的修法相反。这一行只由主 App 写，专门用来把两种情况分开。
     @Published var appAuthorizationNote = "还没向系统核实过授权"
 
-    /// VPN 掐网通道的最新一句话，直接由 VpnCutoff 喂。首页那一行和 tag=vpn 日志同源。
-    @Published var vpnNote = "VPN 通道还没试过"
-
-    /// 交给隧道的那一档，和上面那一行分两格：上面那行说的是「系统在不在吸包」这条通道
-    /// 起没起起来，这一格说的是「判定要哪一档」。分开是必需的 —— 常连之后这两件事
-    /// 第一次会不一致（隧道已连接、这一档还是放行），合在一行就成了「VPN 图标亮了却没拦」。
-    @Published var vpnRouteNote = "这一档还没算过"
-
     /// 上报通道的最新一句话，首页页脚那一行。Android 那边是 `ReportState.describe()`，
     /// 两端文案逐字相同（「连接正常，没有待发的事件」/「还没试过上报」）。
     ///
@@ -70,88 +62,21 @@ final class AppModel: ObservableObject {
     /// 做成开关是因为 .child 的系统弹窗要家长在同一家庭组里点，调试时很难反复触发。
     @Published var useChildAuthorization = true
 
-    /// 「到点断网」这一腿的本机开关。关掉之后隧道当场停，闸门只剩系统屏蔽那一条腿。
-    ///
-    /// 为什么要有这一格：断网和落盾混在一起时，"手机还能不能用"分不清是哪条通道给的结论
-    /// ——12-16 就是这样：断网生效掩盖了盾牌从没落地。关掉它，锁没锁就只有一个来源。
-    /// 存本机状态而不是规则字段：规则每 30 秒被服务端覆盖，测试开关得活过下一次同步。
-    var vpnCutEnabled: Bool {
-        get { state.vpnCutEnabled == true }
-        set {
-            let on = newValue
-            guard on != (state.vpnCutEnabled == true) else { return }
-            state.vpnCutEnabled = on
-            persist()
-            let note = on ? "开" : "关"
-            DiagLog.record("vpn", "断网这一腿本机开关=" + note, level: .warn)
-            reportGateEvent(kind: .gateInterrupted,
-                            detail: on ? "断网这一腿已重新打开（两条腿都在）"
-                                       : "断网这一腿已被手动关掉，本轮只验系统屏蔽这一条腿")
-            // 必须立刻重算：不重算的话排期还留在上一档，隧道要等下一次心跳才停。
-            reconcileShield()
-        }
-    }
-
     /// 点一下「验系统收不收」：跑一次 `.all(except:)` 探针并把结论上报。
     ///
     /// 为什么留这颗按钮：这是唯一能把"侧载签名"和"落盾形状"分开的读数，
     /// 而这两个结论对应完全不同的下一步（改代码 vs 买开发者账号）。3 秒自动解除。
     func probeShieldSystemAcceptance() {
-        let kind: ShieldWriter.StoreKind = state.shieldNamedStore == true ? .named : .standard
-        let accepted = ShieldWriter.probeShieldAll(kind: kind)
+        let accepted = ShieldWriter.probeShieldAll()
         let text = accepted
             ? "系统收下了「全部App上盾」这次写 ⇒ 卡的是落盾形状，不是签名"
             : "系统没收：写了之后回读仍是 nil ⇒ 无描述文件这一层就没让动 store"
-        DiagLog.record("shield", "探针结论 store=" + kind.label + " " + text, level: .warn)
+        DiagLog.record("shield", "探针结论 " + text, level: .warn)
         reportGateEvent(kind: .gateInterrupted, detail: "盾牌探针（3秒自动解除）：" + text)
         banner = text
     }
 
-    /// 落盾形状：开 = 白名单（只放行选中的 App，其余全拦）；关 = 按选中的 App 拦。
-    ///
-    /// 为什么要摊给家长拨：12-16 同机实测侧载只收白名单那一档（`applications = 令牌`
-    /// 写进去回读 nil），而这条又改变了"那份清单"的含义（要拦的 → 允许的），
-    /// 不能由代码替家长改语义。
-    /// 拨完必须绕开幂等闸重写一次：账面还记着"已落盾"时 reconcile 一个字节都不动，
-    /// 换了形状也不会落地。
-    var shieldWhitelist: Bool {
-        get { state.shieldWhitelist == true }
-        set {
-            let on = newValue
-            guard on != (state.shieldWhitelist == true) else { return }
-            state.shieldWhitelist = on
-            state.shieldApplied = false
-            persist()
-            let meaning = on ? "只放行勾选的 App，其余全拦" : "只拦勾选的 App"
-            DiagLog.record("shield", "落盾形状=" + (on ? "白名单" : "令牌") + "（" + meaning + "）", level: .warn)
-            reportGateEvent(kind: .gateInterrupted,
-                            detail: "落盾形状切到" + (on ? "白名单（其余全拦）" : "按勾选 App 拦") + "，已强制重写一次")
-            reconcileShield()
-        }
-    }
-
-    /// 落盾写默认格还是具名格。测试期的一档差分开关，理由见 `SharedState.shieldNamedStore`。
-    var shieldNamedStore: Bool {
-        get { state.shieldNamedStore == true }
-        set {
-            let on = newValue
-            guard on != (state.shieldNamedStore == true) else { return }
-            state.shieldNamedStore = on
-            // 换的是「往哪一格写」，不是「写什么」。旧那一格里可能正挂着盾：
-            // 先两格一起清掉再按新档重写，否则旧格继续拦人，账面却已经在报新档的读数。
-            ShieldWriter.clear()
-            state.shieldApplied = false
-            persist()
-            DiagLog.record("shield", "落盾 store 档=" + (on ? "具名" : "默认") + "，两格已各清一次并重写",
-                           level: .warn)
-            reportGateEvent(kind: .gateInterrupted,
-                            detail: "落盾改用" + (on ? "具名" : "默认") + " store，已强制重写一次")
-            reconcileShield()
-        }
-    }
-
     private let monitoring = MonitoringController()
-    private let cutoff = VpnCutoff()
     private var heartbeatTask: Task<Void, Never>?
     private var signal: DarwinSignal?
 
@@ -196,14 +121,6 @@ final class AppModel: ObservableObject {
             Task { @MainActor in await self?.loadQuestion() }
         }
         Task { await refreshPromptStatus() }
-        cutoff.onChange = { [weak self] text in
-            Task { @MainActor in self?.vpnNote = text }
-        }
-        // 首屏先翻译一次当前判定，再把系统那边的现状读一遍。
-        // 这两步分开是有原因的：apply 只在「想要的」和「上次落地的」不一致时动手，
-        // 而设备重启/家长在设置里手动关掉 VPN 之后，这两者会不一致地对不上账。
-        syncVpnCutoff()
-        cutoff.refresh(nowMs: state.nowMs())
     }
 
     /// 前台补一次体检：本轮大概还活着就不动，只有确认过期/没记录才重配。
@@ -297,9 +214,6 @@ final class AppModel: ObservableObject {
             Task { @MainActor in
                 self?.reload()
                 self?.promptForShield()
-                // 扩展写完盾牌就吼这一声，VPN 必须跟着同一次判定走。
-                // 少了这一跳，"系统里盾牌落下了"和"网还通着"能同时成立到下一次心跳。
-                self?.syncVpnCutoff()
             }
         }
         s.start()
@@ -637,9 +551,6 @@ final class AppModel: ObservableObject {
             reconcileShield()
             persist()
             promptForShield()
-            // 盾牌/判定之外还要续一次 VPN 的现状：startTunnel 返回时只是"受理"，
-            // 扩展载没载起来落在后面那格 status 上，而心跳是唯一稳定回来的地方。
-            cutoff.refresh(nowMs: state.nowMs())
             logHeartbeat(reply.ruleChanged)
             await flushOutbox()
             await flushLogs()
@@ -1002,94 +913,6 @@ final class AppModel: ObservableObject {
                 banner = "闸门现在拦不住 App：\(label(why))"
             }
         }
-        // 这一行刻意在 if 外面：盾牌那一格早就落着时 reconcile 一个字节都不写，
-        // 但 VPN 这条通道必须照样跟着判定走 —— 否则「系统认为在拦、网其实通着」
-        // 会一路保持到孩子把 App 杀掉重开。VpnCutoff 自己那道幂等闸负责把重复指令吃掉。
-        syncVpnCutoff()
-    }
-
-    /// 把「闸门此刻想不想拦」连同「什么时候该换成想拦」一起交给隧道扩展。
-    ///
-    /// 判据是 decision.wantsShield，不是 state.shieldApplied：后者记的是 ManagedSettings
-    /// 那一格写没写进去，属旧通道。走 VPN 这条路之后真把孩子拦住的是断网，
-    /// 所以这道翻译必须挂在判定上；挂在旧通道的执行结果上，等于把新通道绑死在旧通道的天花板上。
-    ///
-    /// 但交出去的不止当前这一档，还有本轮的到点时刻：判定只在主 App 活着的时候算得出来，
-    /// 而阈值到的那一刻我们多半已经不在场。`VpnIntentPlan.build` 把这两样一起翻成排期，
-    /// 扩展进程拿着自己的钟就能把这一档推进到底。
-    ///
-    /// cannotEnforce 那一档仍然不建隧道：它的含义是「我们连该不该拦都还不知道」，
-    /// 在一台规则都没落地的新装设备上先把一条 VPN 挂起来，是把诊断期过成事故。
-    private func syncVpnCutoff() {
-        let serverNow = state.nowMs()
-        let localNow = Int64(Date().timeIntervalSince1970 * 1000)
-        let intent = VpnIntentPlan.build(state: state, decision: decision, seq: VpnIntentStore.nextSeq(),
-                                         nowMs: serverNow, localNowMs: localNow)
-        cutoff.sync(intent: intent, nowMs: serverNow)
-        // 一格一格先算成独立的 let，最后才拼句子：三元表达式里直接写多段 `+` 拼接，
-        // 上一版 CI 报的是 "the compiler is unable to type-check this expression in reasonable time"，
-        // 而那句话会把整个 target 编挂，指不到是哪一行。
-        let want = intent.route(atLocal: localNow).label
-        let left = String((intent.cutoffAtLocalMs - localNow) / 60_000)
-        let armedNote = "这一档：" + want + "（到点还有 " + left + " 分钟）"
-        let offNote = "这一档：闸门没开，隧道不常驻"
-        vpnRouteNote = intent.armed ? armedNote : offNote
-    }
-
-    /// 手动试一次掐网/放行（调试，查完整段删）。
-    ///
-    /// 为什么要有这两颗按钮：本轮要问系统的是「放行档那份一个包都不吸的设置，系统认不认」，
-    /// 而正常路径要等阈值攒满才第一次看到掐网档。真机上把这一等压成一次点击，读数当天就能拿到。
-    ///
-    /// 走 forceSync：上一轮起隧道失败之后那本幂等账会留在旧值上，不绕开的话这颗按钮什么都不做。
-    func debugVpnCutoff(_ wantsCutoff: Bool) {
-        let serverNow = state.nowMs()
-        let localNow = Int64(Date().timeIntervalSince1970 * 1000)
-        let intent = VpnIntentPlan.debug(cutoff: wantsCutoff, seq: VpnIntentStore.nextSeq(),
-                                         nowMs: serverNow, localNowMs: localNow)
-        cutoff.forceSync(intent: intent, nowMs: serverNow)
-        let debugWant = intent.route(atLocal: localNow).label
-        let debugNote = "调试档：" + debugWant + "（下一次心跳会按真排期改写）"
-        vpnRouteNote = debugNote
-    }
-
-    // MARK: - 落盾诊断（侧载执行层取证，调试用，查完整段删）
-
-    /// 强制从主 App 前台写一次盾并回读，绕过 reconcile 的幂等闸：
-    /// state.shieldApplied 已为 true 时 reconcile 一个字节都不写，取不到写后回读的现场。
-    func debugForceShield() {
-        var confirmed = false
-        // 走和闸门同一条形状/档位选择：这颗按钮要回答的是「主 App 亲手写一次，系统收不收」，
-        // 如果它偷偷用另一条形状，读到的 nil 就说不清是谁的锅。
-        let kind: ShieldWriter.StoreKind = state.shieldNamedStore == true ? .named : .standard
-        let outcome = state.shieldWhitelist == true
-            ? ShieldWriter.applyWhitelist(selectionData: state.selectionData, kind: kind,
-                                          live: selection)
-            : ShieldWriter.apply(selectionData: state.selectionData, kind: kind)
-        if case .applied(let wrote, let read, let ok) = outcome {
-            confirmed = ok
-            state.shieldWroteApps = wrote
-            state.shieldReadbackApps = read
-            if !ok {
-                state.recordFault("主App强制落盾未被系统确认：写入 \(wrote) 个，回读 \(read) 个")
-            }
-        }
-        state.shieldApplied = confirmed
-        persist()
-        DiagLog.record("shield",
-                       "主App强制落盾 confirmed=\(confirmed) 写入=\(state.shieldWroteApps.map(String.init) ?? "?")"
-                           + " 回读=\(state.shieldReadbackApps.map(String.init) ?? "?")",
-                       level: .warn)
-        Task { await flushLogs() }
-    }
-
-    /// 清盾对照。和强制落盾成对：能落就能清，调试不会把设备永久锁死。
-    func debugClearShield() {
-        ShieldWriter.clear()
-        state.shieldApplied = false
-        persist()
-        DiagLog.record("shield", "主App清盾", level: .warn)
-        Task { await flushLogs() }
     }
 
     private func label(_ reason: CannotEnforceReason) -> String {

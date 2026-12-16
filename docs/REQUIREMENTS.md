@@ -12,84 +12,50 @@
 
 ## 2. 平台现实（一句话）
 
-iOS 上「拦住另一个 App」这件事，**只有两条正门**，且**两条都要付费开发者账号 + 正规签名**才能生效：
+iOS 上「拦住另一个 App」这件事，**只有一条正门**，且要付费开发者账号 + 正规签名才能生效：
 
 | 路线 | 机制 | 前置 | 是否需要 Apple 特批 |
 |---|---|---|---|
 | A · Screen Time 盾 | FamilyControls / DeviceActivity / ManagedSettings | 付费账号 + 描述文件 | **要**（Family Controls 是受限权限，逐个扩展申请，人工审核） |
-| B · VPN 掐网 | NetworkExtension（Personal VPN） | 付费账号 + 描述文件 | **不要**（Personal VPN 能力自己在 Xcode 勾选即可） |
 
-- **纯侧载（TrollStore / 越狱免签）两条都过不去强制层**：实测里系统对授权恒回 `Not Determined`、盾牌写入回读恒为空。
-- 两条路的差别只在「要不要等 Apple 审批」，**不在于「要不要付费账号」**——付费账号是共同前提。
+- **纯侧载（TrollStore / 越狱免签）过不去强制层**：实测里系统对授权恒回 `Not Determined`、盾牌写入回读恒为空。
+- 曾经并列的第二条路（VPN 掐网）已在 2026-12-16 整条拆除，理由见 §4。
 
-## 3. 路线 A · Screen Time 盾（现有实现，保留不删）
+## 3. 路线 A · Screen Time 盾（唯一实现）
 
 - 代码在 `Extensions/`（Monitor / ShieldAction / ShieldConfig）+ `Kit/Sources/`（GatePolicy / ShieldWriter）。
+- 语义就是「选谁锁谁」：家长在选择器里勾上的 App，玩满阈值后被系统挡住，答对一道题才放行。
+  落盾只写 `shield.applications` / `shield.webDomains` 两格，**不写分类令牌**（实测被系统拒收，回读 nil）。
 - 效力边界（已设备实证）：iOS 的盾在 **App 启动那一刻**判定，**不打断已经在前台跑着的那一次**；「正在看时到点立刻遮挡」是**安卓无障碍悬浮窗专属**，iOS 公开 API 无解。
 - 要让这条真正拦得住，必须拿到 Apple 审批下来的 Family Controls 权限并用其重签。
 
-## 4. 路线 B · VPN 流量限制（本次新增，先做原型）
+## 4. 路线 B · VPN 掐网（已拆除，留档说明为什么）
 
-思路：多数 App 离网即废。到点后让目标 App 的网络不通，视频/内容加载不出来，孩子被迫离开——作为**不依赖 Apple 特批**的替代拦截手段。承认它不完美。
+曾经做过一整条：包隧道扩展常驻 + 到点换路由（放行档 ↔ 掐网档），
+契约在 `Kit/Sources/VpnIntent.swift`，落地在 `Extensions/Tunnel/TunnelProvider.swift`。
 
-### 4.1 三种可选实现形态
+2026-12-16 按「把 iOS 端做简单」这一条整条删掉，删除的理由不是它不工作，而是四条：
 
-1. **`NEFilterDataProvider`（内容过滤）**——最干净，每条流能直接读 `flow.bundleIdentifier`，可对单个 App 精确放行/丢弃。
-   **但只能由 MDM 配置描述文件下发**，普通 App / 消费者自装**无法激活** ⇒ 对消费产品基本排除。
-2. **`NEPacketTunnelProvider`（包隧道）**——拿到的是 IP 包，**无法可靠判定属于哪个 App** ⇒ 难以「只掐红果、其它照常」。
-3. **`NEAppProxyTCP/UDPProvider`（App 代理）**——按 flow 回调，可区分来源 App，对目标 App 的流直接丢弃、其余代理转发 ⇒ **最适合「限制单独一个 App 的流量」**。默认走这条做原型。
+1. **它掩盖了真正要验的那一格。** 断网生效时手机确实"不能玩了"，于是「盾牌到底落没落地」
+   这个问题在现象上被答成"拦住了"，而账面上盾牌从没写过。两条腿并存 = 读数不可归因。
+2. **它的天花板比盾牌更低。** 孩子能在「设置 → 通用 → VPN」里关掉或删除那枚配置，
+   而补发只有在"我们这边还有代码在跑"时才补得动；真正的"关不掉"需要 MDM，侧载给不了。
+3. **它自己会把闸门掐死。** 掐网档要额外放行两枚出口（后端 IP + 域名后端所需的 DNS），
+   少任一边，取题和判分一起死 —— 那是闸门最不该长成的样子。
+4. **它有体积成本。** 一枚 extension 静态链接一份 Kit + 生成的 protobuf，压缩后约 1.67 MB，
+   占整包约 13.7%。
 
-### 4.2 已知弱点（务必写进验收预期）
-
-- 孩子可在「设置 → 通用 → VPN」关掉配置，或切蜂窝数据绕过 ⇒ 需要「检测到 VPN 被关就再弹/重连」的对峙，且受 iOS 限制。
-- 效果是「画面转圈 / 加载失败」，**不是我们的答题页盖上去**；答题闭环仍需主 App 侧完成。
-- App 代理需要**自建一个转发后端**，否则「代理所有流量」会变成「全部断网」。
-- App Store 审核对「用 VPN 能力做内容屏蔽而非真正 VPN」有被拒风险（属审核政策，非技术不可能）。
-
-### 4.3 当前形态（11-10）：隧道常驻 + 扩展自己换档
-
-上面 4.1 里"默认走 App 代理"那句话已经作废：真机证到包隧道能用（放行档 /32 排除路由有效），
-而 App 代理要自建转发后端，本轮不问它。
-
-之所以要改这一版，是「保活」这一层问出来的：主 App 在侧载、无 MDM 的设备上没有任何
-后台常驻手段（BGAppRefreshTask 会被推迟、audio/location 假模式既过不了审也骗不过系统、
-APNs 在侧载签名下死路）。而"到点"那一刻孩子正玩在别家 App 里，我们的进程多半已经被划掉，
-所以**「到点起 VPN」这个动作本身就落不了地**。
-
-改法是把职责搬进本来就一直活着的那一侧：
-
-- **隧道常驻**：只要闸门开着（armed），配置就保持"已连接"，不再按判定起停。
-- **到点只是换一次路由**：包隧道扩展进程被系统起着，扩展里装一枚 60 秒定时器 + 一个
-  Darwin 信号观察者，到点时只重发一份 `setTunnelNetworkSettings`（放行档 ↔ 掐网档）。
-  换档不需要主 App 活着。
-- **判定与排期的换算在主 App 一次算清**：`Kit/Sources/VpnIntent.swift` 是唯一契约，
-  写侧是主 App（单写者），读侧是扩展（单读者），落在 App Group 的 `vpn/intent.json`。
-  所有期限在写入时就从服务器基准换算成设备墙钟，扩展侧不依赖网络。
-- **「到点提示」仍走已排进系统的本地通知**（`ShieldPrompt.scheduleDue`），那一层不需要保活。
-
-新增的两格待读数（这一版买的就是它们）：
-
-1. 放行档那份"`includedRoutes = []` 且不挂 DNS"的设置系统认不认。
-   读数点：扩展日志 `setTunnelNetworkSettings 失败 domain=… code=…`。认下来才有"两档可换"。
-2. 扩展进程实际能活多久。读数点：日志 `心跳 本地=… 想要=… 已落=… seq=… armed=…`
-   每 5 分钟一行，看它在哪一行之后断掉。
-
-### 4.4 这一版仍然解决不了的（天花板，讲清楚别装看不见）
-
-- 孩子可以在「设置 → 通用 → VPN」里关掉或删除那枚配置。d3542d5 的"想要账本 + 补发"
-  只有在**我们这边还有代码在跑**时才补得动：主 App 心跳能补，扩展自己补不了自己的配置。
-  真正的"关不掉"需要 MDM，侧载给不了。
-- 排期换算挂在设备墙钟上 ⇒ 孩子改系统时间能提前或推后落档。扩展每次心跳都写自己的
-  本地时刻，两边不一致时远程能看出来，但看不出来的时候已经改了。
-- 只吸 IPv4。双栈网络下 IPv6 仍然通，是已知缺口（要另一份 `NEIPv6Settings`，本轮不塞）。
-- 扩展日志落在 App Group 里，要等主 App 下一次到前台才被搬去服务端 ⇒ 现场读数恒晚一拍。
+删掉的东西：`App/Sources/VpnCutoff.swift`、`Kit/Sources/VpnIntent.swift`、`Kit/Sources/VpnPlan.swift`、
+`Extensions/Tunnel/`（含 entitlements）、两枚 `QUIZGATE_TUNNEL_ALLOW_*` build setting、
+宿主的 `networking.vpn.api` 与 `networking.networkextension` 两条 entitlement，
+以及状态里的 `vpnCutEnabled`。删字段不抬 schema 版本：JSONDecoder 忽略 payload 里多出来的键，
+旧包落盘的状态照样解得出来（`SharedStateTests` 里有这一条反例）。
 
 ## 5. 决策与下一步
 
-1. **先花一次构建做「可行性探测」**，再投 VPN 开发量：在越狱/侧载靶机上调用 `NEVPNManager.current().saveToPreferences` 写一条最小 VPN 配置，看系统认不认注入的 Personal VPN entitlement。
-   - 存成功 ⇒ 侧载下 VPN 有戏，继续做 App 代理原型；
-   - 报「missing entitlement / not authorized」⇒ VPN 同样必须付费账号 + 描述文件，回到「要不要办账号」这个总前提。
-2. 探测通过后，按 `NEAppProxyProvider` 做「按 App 掐网」原型，复用现有规则下发与心跳通道。
+1. 拦截只走 Screen Time 盾这一条。下一格要拿到的读数是：**侧载签名下 `shield.applications = 令牌`
+   系统到底收不收**（写后回读计数已经在 `ShieldWriter` 里，探针按钮 3 秒自动解除）。
+2. 收下了 ⇒ 剩下的只是"到点谁来写"；收不下 ⇒ 回到「要不要办付费账号 + 描述文件」这个总前提。
 
 ## 6. 范围外（本轮不做，登记备查）
 

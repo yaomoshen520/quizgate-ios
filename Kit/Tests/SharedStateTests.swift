@@ -39,10 +39,6 @@ final class SharedStateTests: XCTestCase {
         state.outfitBellyColor = "#dcfff0"
         state.quizRoundTotal = 3
         state.quizCompletedCount = 2
-        state.vpnCutEnabled = false
-        state.shieldWhitelist = true
-        state.shieldNamedStore = true
-        state.shieldStoreKind = "具名"
         state.shieldTokenSource = "内存"
         state.extensionAuthorizationRaw = "notDetermined"
         XCTAssertTrue(StateStore.save(state, to: defaults))
@@ -73,19 +69,21 @@ final class SharedStateTests: XCTestCase {
         stripped.removeValue(forKey: "outfitBellyColor")
         stripped.removeValue(forKey: "quizRoundTotal")
         stripped.removeValue(forKey: "quizCompletedCount")
-        stripped.removeValue(forKey: "vpnCutEnabled")
-        stripped.removeValue(forKey: "shieldWhitelist")
-        stripped.removeValue(forKey: "shieldNamedStore")
-        stripped.removeValue(forKey: "shieldStoreKind")
         stripped.removeValue(forKey: "shieldTokenSource")
+        // 反过来的那一半：拆掉的字段（VPN 那一腿的四个键）留在旧 payload 里必须被忽略。
+        // JSONDecoder 只按结构体声明的键取值，多出来的键不会判 corrupt，所以删字段不用抬版本号。
+        // 这一条要是哪天红了，说明有人把解码改成了严格模式，升级会把老设备的状态判坏。
+        stripped["vpnCutEnabled"] = true
+        stripped["shieldWhitelist"] = true
+        stripped["shieldNamedStore"] = true
+        stripped["shieldStoreKind"] = "具名"
         XCTAssertNil(stripped["monitoringActivity"])
         XCTAssertNil(stripped["dailyLimitReachedOnDay"])
         XCTAssertNil(stripped["outfitMainColor"])
         XCTAssertNil(stripped["outfitBellyColor"])
         XCTAssertNil(stripped["quizRoundTotal"])
         XCTAssertNil(stripped["quizCompletedCount"])
-        XCTAssertNil(stripped["vpnCutEnabled"])
-        XCTAssertNil(stripped["shieldWhitelist"])
+        XCTAssertNotNil(stripped["vpnCutEnabled"], "反例前提：这四个已删字段的键确实还在 payload 里")
         XCTAssertNotNil(stripped["schemaVersion"], "反例前提：这仍是当前版本的 payload，不是靠版本不符混过去的")
         XCTAssertNotNil(stripped["installId"], "反例前提：除了这些可选键，payload 本身是完整的")
         defaults.set(try JSONSerialization.data(withJSONObject: stripped),
@@ -100,10 +98,6 @@ final class SharedStateTests: XCTestCase {
         XCTAssertNil(loaded.outfitBellyColor)
         XCTAssertNil(loaded.quizRoundTotal)
         XCTAssertNil(loaded.quizCompletedCount)
-        XCTAssertNil(loaded.vpnCutEnabled, "老 payload 缺这两键要按 nil 解出来，不能判 corrupt")
-        XCTAssertNil(loaded.shieldWhitelist)
-        XCTAssertNil(loaded.shieldNamedStore, "老 payload 必须落回默认格，不能因为缺键就换格写")
-        XCTAssertNil(loaded.shieldStoreKind)
         XCTAssertNil(loaded.shieldTokenSource)
         XCTAssertEqual(loaded.deviceToken, "token-old")
         XCTAssertEqual(loaded.ledger.playedMs, 120_000)

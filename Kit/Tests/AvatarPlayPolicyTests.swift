@@ -42,7 +42,7 @@ final class AvatarPlayPolicyTests: XCTestCase {
     }
 
     func testShieldMeansQuizEvenWithNoQuestionOnScreen() {
-        // iOS 没有 Android 那个"题已发出、浮窗在等"的中间态：掐网与提示是同一秒发生的，
+        // iOS 没有 Android 那个"题已发出、浮窗在等"的中间态：盾牌落下与提示是同一秒发生的，
         // 孩子面对的就已经是"去答题"。
         XCTAssertEqual(decide(.shield(.thresholdReached)), .quiz)
         XCTAssertEqual(decide(.shield(.dailyLimitReached)), .quiz)

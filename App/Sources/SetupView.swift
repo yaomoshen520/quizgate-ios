@@ -86,15 +86,10 @@ struct SetupView: View {
 
     private var selectionCard: some View {
         VStack(alignment: .leading, spacing: Theme.Space.s4) {
-            let whitelist = model.shieldWhitelist
-            let stepTitle = whitelist ? "选出允许的 App（其余全拦）" : "选出要管的 App"
-            let hint = whitelist
-                ? "勾上的 App 随便用，没勾的一律被挡；孩子答对一道题才放行。侧载设备上实测只有这一档系统会收下。"
-                : "选中的 App 玩满设定时长后会被挡住，孩子答对一道题才能继续。"
-            StepTitle(index: 2, text: stepTitle, done: model.state.selectionData != nil)
-            Text(hint)
+            StepTitle(index: 2, text: "选出要管的 App", done: model.state.selectionData != nil)
+            Text("选中的 App 玩满设定时长后会被挡住，孩子答对一道题才能继续。")
                 .font(.system(size: Theme.Text.label))
-                .foregroundStyle(whitelist ? Theme.Palette.warn : Theme.Palette.inkSoft)
+                .foregroundStyle(Theme.Palette.inkSoft)
             Button {
                 model.showSelectionPicker = true
             } label: {
@@ -107,41 +102,20 @@ struct SetupView: View {
         .card()
     }
 
-    /// 闸门的两条腿分开摆：断网可以先关掉，让"系统屏蔽到底落不落地"单独可读。
-    /// 刻意不是编号步骤 —— 它不是"要做的一次性动作"，而是一格可以随时拨回来的状态。
+    /// 拦截只有一条腿：系统屏蔽（图标变灰、点开出现拦截页）。这一格是给家长读"上次写进去系统收没收"的，
+    /// 不是编号步骤 —— 它不是一次性动作，而是每次判定之后都会被重写的现状。
     private var channelsCard: some View {
         VStack(alignment: .leading, spacing: Theme.Space.s4) {
-            Text("拦截用的两条腿")
+            Text("拦截怎么生效")
                 .font(.system(size: Theme.Text.body, weight: .bold))
                 .foregroundStyle(Theme.Palette.ink)
-            Text("一条是系统屏蔽（图标变灰、点开出现拦截页），一条是到点断网。两条一起开着时，"
-                 + "手机还能用说明不了是哪条腿没生效。")
+            Text("勾上的 App 玩满时长之后，系统会把它挡住（图标变灰、点开出现拦截页），孩子答对一道题才放行。")
                 .font(.system(size: Theme.Text.label))
                 .foregroundStyle(Theme.Palette.inkSoft)
-            Toggle("到点断网（VPN）", isOn: $model.vpnCutEnabled)
-                .font(.system(size: Theme.Text.label))
-                .tint(Theme.Palette.brand500)
-            // 形状这条必须摆在选 App 那张卡旁边：拨了它，"勾上的 App"含义就反过来。
-            Toggle("白名单模式（只放行勾上的 App，其余全拦）", isOn: $model.shieldWhitelist)
-                .font(.system(size: Theme.Text.label))
-                .tint(Theme.Palette.brand500)
-            // 默认格 / 具名格这一档是给"写了但系统不认"留的差分开关：
-            // 12-16 同机实测默认格回读 nil，而巨魔上真锁住的那个同类用的就是具名格。
-            // 两格之间怎么被系统作用域划分，苹果没写，只能拨一下看读数。
-            Toggle("具名 store（换一格写，同类实测用的这档）", isOn: $model.shieldNamedStore)
-                .font(.system(size: Theme.Text.label))
-                .tint(Theme.Palette.brand500)
-            let shieldRead = model.state.shieldStoreKind ?? "还没写过"
             let shieldSrc = model.state.shieldTokenSource ?? "?"
-            Text("上次落盾：store=\(shieldRead) 代号=\(shieldSrc) 写了\(model.state.shieldWroteApps.map(String.init) ?? "?") 回读\(model.state.shieldReadbackApps.map(String.init) ?? "?")；拨上这颗会先清掉两格再重写一次")
+            Text("上次落盾：代号=\(shieldSrc) 写了\(model.state.shieldWroteApps.map(String.init) ?? "?") 回读\(model.state.shieldReadbackApps.map(String.init) ?? "?")")
                 .font(.system(size: Theme.Text.label))
                 .foregroundStyle(model.state.shieldApplied ? Theme.Palette.ok : Theme.Palette.warn)
-            let note = model.vpnCutEnabled
-                ? "断网开着：到点会断网，也会落盾。"
-                : "断网已关掉：到点不再断网，只验系统屏蔽这一条腿。"
-            Text(note)
-                .font(.system(size: Theme.Text.label))
-                .foregroundStyle(model.vpnCutEnabled ? Theme.Palette.inkSoft : Theme.Palette.warn)
             // 这颗按钮把"侧载签名"和"落盾形状"分开：按下会写一次「所有 App 上盾」，
             // 3 秒后自动解除。结论直接上报后台，不用连电脑读日志。
             Button {

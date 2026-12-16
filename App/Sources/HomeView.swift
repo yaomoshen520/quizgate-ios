@@ -9,7 +9,6 @@ import QuizGateKit
 struct HomeView: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.horizontalSizeClass) private var horizontalSize
-    @State private var showDebug = false
     @State private var showPets = false
     @State private var wardrobe = false
     @State private var showSettings = false
@@ -59,9 +58,6 @@ struct HomeView: View {
                     }.buttonStyle(PrimaryButtonStyle(disabled: !model.state.deviceBound)).disabled(!model.state.deviceBound)
                     if model.state.deviceBound && !model.state.shieldApplied { answerCard }
                     if !model.state.deviceBound { bindCard }
-                    #if DEBUG
-                    if showDebug { shieldDebugCard }
-                    #endif
                 }
                 .padding(Theme.Space.s4)
                 .readableColumn()
@@ -170,13 +166,6 @@ struct HomeView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .heroCard()
-        // 会改变闸门行为的开关一律收进长按才出现的调试卡，界面上不留一颗就能放行的洞。
-        // 和 Android 长按页头是同一个手势、同一个意图。
-        .onLongPressGesture(minimumDuration: 0.8) {
-            #if DEBUG
-            showDebug.toggle()
-            #endif
-        }
     }
 
     private var answerCard: some View {
@@ -255,57 +244,6 @@ struct HomeView: View {
             // 「到点提示」这一行不是一格勾，是一句话：排没排进系统、排在几分钟后、
             // 没排是为啥，家长拿这一行才能把「提示不准时」和「压根没排上」分开。
             Text(model.promptNote)
-                .font(.system(size: Theme.Text.caption))
-                .foregroundStyle(Theme.Palette.inkFaint)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .card()
-    }
-
-    /// 落盾诊断卡（调试，查完整段删）。侧载装上后强制写盾+回读，
-    /// 再冷启动红果看系统到底执不执行。
-    private var shieldDebugCard: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.s3) {
-            Text("落盾诊断（调试）")
-                .font(.system(size: Theme.Text.control, weight: .bold))
-                .foregroundStyle(Theme.Palette.ink)
-            Text("点“强制落盾”，再把红果彻底关掉重开，看是否被蓝色盾牌挡住。")
-                .font(.system(size: Theme.Text.caption))
-                .foregroundStyle(Theme.Palette.inkSoft)
-            HStack(spacing: Theme.Space.s3) {
-                Button { model.debugForceShield() } label: {
-                    Text("强制落盾")
-                        .frame(maxWidth: .infinity, minHeight: Theme.Metric.controlHeight)
-                }
-                .buttonStyle(PrimaryButtonStyle())
-                Button { model.debugClearShield() } label: {
-                    Text("清盾")
-                        .frame(minHeight: Theme.Metric.controlHeight)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.large)
-            }
-            Button { model.debugVpnCutoff(true) } label: {
-                Text("试一次掐网")
-                    .frame(maxWidth: .infinity, minHeight: Theme.Metric.controlHeight)
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.large)
-            Button { model.debugVpnCutoff(false) } label: {
-                Text("试一次放行")
-                    .frame(maxWidth: .infinity, minHeight: Theme.Metric.controlHeight)
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.large)
-            // 这一行是本轮的读数落点：起隧道是异步的，"受理"和"扩展真起来了"隔着一格 status，
-            // 而家长手里只有这一行能把两者分开看。
-            Text(model.vpnNote)
-                .font(.system(size: Theme.Text.caption))
-                .foregroundStyle(Theme.Palette.inkFaint)
-                .fixedSize(horizontal: false, vertical: true)
-            // 通道状态和判定档位从这一版起是两件事：隧道只要闸门开着就一直连着，
-            // 到点只是换一次路由。少这一行，"VPN 图标亮了"就会被当成"已经在拦了"。
-            Text(model.vpnRouteNote)
                 .font(.system(size: Theme.Text.caption))
                 .foregroundStyle(Theme.Palette.inkFaint)
                 .fixedSize(horizontal: false, vertical: true)

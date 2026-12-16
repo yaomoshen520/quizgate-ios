@@ -5,7 +5,7 @@ import QuizGateKit
 /// 事件带类型，按类型分发（应用层多路复用）。收到 command/quiz-now 就取题弹答题页。
 ///
 /// iOS 平台天花板：主 App 被划掉就死，这条连接只在 App 活着时收得到命令。
-/// 后台常驻要放进 tunnel 扩展再信号唤醒，但系统不允许扩展随意拉起已划掉的 App——那是后续单独攻坚。
+/// 后台常驻要放进某枚扩展进程再信号唤醒，但系统不允许扩展随意拉起已划掉的 App——那是后续单独攻坚。
 ///
 /// 做成 @MainActor：读流是 async（逐行 suspend，不阻塞主线程），命令回调直接落在主 actor 上取题。
 /// 令牌从 StateStore 读（线程安全的 App Group 快照），不碰主 App 的 @Published 状态。

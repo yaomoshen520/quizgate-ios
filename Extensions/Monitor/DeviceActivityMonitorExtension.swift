@@ -14,8 +14,8 @@ final class DeviceActivityMonitorExtension: DeviceActivityMonitor {
 
     /// 官方语义：`authorizationStatus` 只在**本进程**调用过 `requestAuthorization` 成功之后才被设置，
     /// 而且"your app exits"之后要重设。扩展从没调过 → 它读到的一直是 notDetermined，
-    /// 而 2026-12-16 实测到：同一个"该落盾"的决策下，隧道掐网生效、盾牌却不落 —— 写盾的这个进程
-    /// 没被点亮，是最直接的解释。已授权时这条不会再弹窗。
+    /// 而 2026-12-16 实测到：主 App 侧授权已是 approved，写盾的这个扩展进程却仍报 notDetermined，
+    /// 盾牌就是不落 —— 写盾的进程没被点亮，是最直接的解释。已授权时这条不会再弹窗。
     override init() {
         super.init()
         Task {

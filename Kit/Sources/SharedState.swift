@@ -75,6 +75,9 @@ public struct AuthorizationState: Codable, Equatable, Sendable {
 /// 进程间共享的全部状态。这是 App 与 extension 之间唯一的契约，
 /// 改字段必须同时想到四个读取方。
 public struct SharedState: Codable, Equatable, Sendable {
+    /// 删字段不用抬版本号：JSONDecoder 只按结构体里声明的键取值，
+    /// 旧包落盘的 payload 里多出来的键（例如已经拆掉的 VPN 那一腿）会被直接忽略，
+    /// 不会解成 .corrupt。反过来才要小心——新增字段必须是可选的，见 monitoringActivity 那段。
     public static let currentSchemaVersion = 1
     static let storageKey = "quizgate.sharedState.v1"
 
@@ -102,25 +105,6 @@ public struct SharedState: Codable, Equatable, Sendable {
     /// 这两个数只有写的那个进程拿得到，带它们上报才能远程分清"没写"和"写了但系统不认"。
     public var shieldWroteApps: Int?
     public var shieldReadbackApps: Int?
-    /// VPN 掐网这一腿的开关。**nil 也算关**（测试期口径：要断网得手动拨开）。
-    /// 为什么要这么一格：12-16 实测到"断网生效、盾牌不落"，两条通道混在一起就分不清
-    /// 盾牌是没写、写了不收、还是被断网掩盖了；而断网一开还会顺手把自家心跳一起掐掉。
-    /// 放本机状态而不是规则里：规则每 30 秒被服务端覆盖，测试开关得活过同步。
-    public var vpnCutEnabled: Bool?
-    /// 落盾用哪条形状。nil / false = 按选中的 App 拦（老形状）；true = 白名单：
-    /// 只放行选中的 App，其余全拦。
-    /// 为什么要摊开成家长能拨的一格：12-16 实测侧载只收白名单那一档，
-    /// 而"该用哪条形状"是设备/签名相关的，不能写死在代码里。
-    /// 注意语义会跟着变：开着它时，那份选择清单的含义从"要拦的"变成"允许的"。
-    public var shieldWhitelist: Bool?
-    /// 落盾写哪一格 store。nil / false = 系统默认那格；true = 我们自建的具名格。
-    /// 为什么要摊开成可拨的一档：12-16 同机实测，白名单形状在默认格里回读依然是 nil，
-    /// 而唯一在巨魔上真锁住的同类用的正是具名 store。默认↔具名的作用域差别苹果没写清，
-    /// 只能在这台机上当场差分，不能靠猜。
-    public var shieldNamedStore: Bool?
-    /// 最近一次落盾实际用的那一格（"默认"/"具名"）。写进状态才上报得出去，
-    /// 否则家长那边只看得见"回读 nil"，不知道是哪一格 nil。
-    public var shieldStoreKind: String?
     /// 最近一次落盾用的代号是哪来的："内存"（picker 刚给的）还是"归档"（共享格存过再取回）。
     /// 12-16 真机把墙缩小到这一格：不填代号系统收、填我们存的代号不收。
     /// 不把来源落进状态，后台那条「写入1/回读-1」就说不清是哪一种被拒了。
@@ -179,10 +163,6 @@ public struct SharedState: Codable, Equatable, Sendable {
         self.shieldApplied = false
         self.shieldWroteApps = nil
         self.shieldReadbackApps = nil
-        self.vpnCutEnabled = nil
-        self.shieldWhitelist = nil
-        self.shieldNamedStore = nil
-        self.shieldStoreKind = nil
         self.shieldTokenSource = nil
         self.clockOffsetMs = 0
         self.lastSyncAtMs = nil

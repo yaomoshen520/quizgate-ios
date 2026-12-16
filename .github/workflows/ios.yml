@@ -69,7 +69,7 @@ jobs:
           fi
           echo "闸门自检通过（false -> $selfcheck）"
 
-          SCHEMES="QuizGateKit QuizGateKitTests QuizGateMonitor QuizGateShieldConfig QuizGateShieldAction QuizGateTunnel QuizGate"
+          SCHEMES="QuizGateKit QuizGateKitTests QuizGateMonitor QuizGateShieldConfig QuizGateShieldAction QuizGate"
 
           # 反面哨兵：上面这串 scheme 名必须真的都在工程里。
           # 名字写错时 xcodebuild 报的是「Scheme X is not currently loaded」，
@@ -284,7 +284,7 @@ jobs:
           # 「某缺少"application-identifier"授权的App曾尝试管理用量预算」——
           # DeviceActivity 的用量预算就是靠这个串认调用者的。
           # 这里手工补，team id 沿用巨魔自己的约定（TROLLTROLL），后缀用每个 target 自己的
-          # bundle id。仓库里那五份 plist 保持不动，将来上真证书时那份还是 Xcode 能直接用的。
+          # bundle id。仓库里那四份 plist 保持不动，将来上真证书时那份还是 Xcode 能直接用的。
           TEAMID=TROLLTROLL
           mkdir -p sigents-tmp
           make_ents() { # make_ents <repo-entitlements> <bundle-id> <out-plist>
@@ -295,16 +295,14 @@ jobs:
               -c "Add :com.apple.developer.team-identifier string $TEAMID" "$3"
           }
 
-          # 四枚 extension 必须在 App 的 PlugIns 里，缺任何一个装上去都是个哑闸门：
-          # 没有 monitor extension 就没有计时，没有 shield 就没有拦截，
-          # 没有 tunnel 就没有本轮要问系统的那一枚 provider 扩展。
-          # 而 project.yml 里四枚 extension 目标全是 SKIP_INSTALL: YES，
+          # 三枚 extension 必须在 App 的 PlugIns 里，缺任何一个装上去都是个哑闸门：
+          # 没有 monitor extension 就没有计时，没有 shield 两枚就没有拦截页。
+          # 而 project.yml 里三枚 extension 目标全是 SKIP_INSTALL: YES，
           # 「依赖列了就会被嵌进去」我只是推测，没有实测过，所以这里自己搬并当场点验。
           mkdir -p "$APP/PlugIns"
           for spec in "QuizGateMonitor:com.quizgate.ios.monitor:Extensions/Monitor/Monitor.entitlements" \
                       "QuizGateShieldConfig:com.quizgate.ios.shieldconfig:Extensions/ShieldConfig/ShieldConfig.entitlements" \
-                      "QuizGateShieldAction:com.quizgate.ios.shieldaction:Extensions/ShieldAction/ShieldAction.entitlements" \
-                      "QuizGateTunnel:com.quizgate.ios.tunnel:Extensions/Tunnel/Tunnel.entitlements"; do
+                      "QuizGateShieldAction:com.quizgate.ios.shieldaction:Extensions/ShieldAction/ShieldAction.entitlements"; do
             name=${spec%%:*}; rest=${spec#*:}; bid=${rest%%:*}; ents=${rest#*:}
             dest="$APP/PlugIns/$name.appex"
             if [ ! -d "$dest" ]; then
@@ -354,84 +352,19 @@ jobs:
               || { echo "$(basename "$t") 的二进制里没有 $TEAMID.$bid 这个串：entitlements 没进签名封条" >&2; exit 1; }
           done
 
-          # Personal VPN 是受限权限：ad-hoc 签能不能把它带进封条，正是本轮要问系统的那件事。
-          # 所以「权限层拒了」和「签名步把它丢了」必须在读日志之前就分家 —— 少了这道断言，
-          # 后面那条 Missing identity → 别的字段 的读数就说不清是谁挡的路。
-          # 扫二进制而不是 codesign 的输出：签名封条就在二进制里，独立字面量搜得到。
-          grep -qa "com.apple.developer.networking.vpn.api" "$APP/QuizGate" \
-            || { echo "宿主二进制里没有 vpn.api 这条 entitlement：本轮读数是签名层的假阴性" >&2; exit 1; }
-
-          # 宿主的 networkextension 是上一轮 code=5「permission denied」的直接嫌疑，所以这一格
-          # 必须当场证明它真进了签名的封条，而不是只写在我自己的注释里。
-          # 只带扩展那一份不够：系统认的是发起 saveToPreferences 的这一侧。
-          #
-          # 只复用这个文件里已经跑绿过的两种形状：grep codesign 的原样输出、grep 二进制。
-          # 上一轮我就在这里栽过一次 —— 用 plutil -extract 取带点号的键名，而 plutil 的点号
-          # 是路径分隔符，它去找 com→apple→…→0 这串嵌套键，必然失败，于是我的断言自己假红，
-          # 把「签名已经签进去了」这一步咬死在 exit 1 上。假失败最坏的对方就是本轮：
-          # 它长得和「权限被系统拒」一模一样。
+          # 反面哨兵：这一版已经把 VPN 那一腿整条拆掉，宿主的 entitlements 里就不该再出现
+          # networkextension / vpn.api。留着这一条是因为「删干净了没有」在这份日志里
+          # 和「签名步丢了权限」长得一模一样 —— 少一条断言，将来有人把隧道加回来时
+          # 谁都不会发现宿主那两枚受限权限也一起回来了。
           hents=$(codesign -d --entitlements :- "$APP" 2>&1)
-          echo "$hents" | grep -q "com.apple.developer.networking.networkextension" \
-            || { echo "宿主签名里没有 networkextension 这条 entitlement：本轮读数是签名层的假阴性" >&2; exit 1; }
-          echo "$hents" | grep -q "packet-tunnel-provider" \
-            || { echo "宿主的 networkextension 里没有 packet-tunnel-provider 这一档取值" >&2; exit 1; }
-          grep -qa "com.apple.developer.networking.networkextension" "$APP/QuizGate" \
-            || { echo "宿主二进制里搜不到 networkextension 这个串：封条没带上" >&2; exit 1; }
-
-          # tunnel 扩展单独一套断言，绝不套上面那个循环：它没有 family-controls，
-          # 拿那一格去要求它，每次都是假失败（而假失败会被读成"权限被系统拒"，正好是本轮最怕的误读）。
-          # 它要的是另一条：com.apple.developer.networking.networkextension = packet-tunnel-provider。
-          # 这条和宿主那枚 allow-vpn 是两回事 —— allow-vpn 让 App 能建/起停 VPN 配置（上一轮 arm D 已证系统认），
-          # networkextension 才决定系统肯不肯**加载我们自己的这枚 provider 扩展**，至今没答过话。
-          TUNNEL="$APP/PlugIns/QuizGateTunnel.appex"
-          echo "--- entitlements: QuizGateTunnel ---"
-          codesign -d --entitlements :- "$TUNNEL" 2>&1 | head -60
-          tents=$(codesign -d --entitlements :- "$TUNNEL" 2>&1)
-          echo "$tents" | grep -q "com.apple.developer.networking.networkextension" \
-            || { echo "tunnel 的签名里丢了 networkextension：这枚扩展根本不会被系统加载" >&2; exit 1; }
-          echo "$tents" | grep -q "packet-tunnel-provider" \
-            || { echo "tunnel 的 networkextension 里没有 packet-tunnel-provider 这一档取值" >&2; exit 1; }
-          echo "$tents" | grep -q "group.com.quizgate.ios" \
-            || { echo "tunnel 的签名里丢了 App Group：扩展写的日志没人搬得走" >&2; exit 1; }
-          tg=$(plutil -extract application-identifier raw -o - "sigents-tmp/QuizGateTunnel.plist") \
-            || { echo "tunnel 的合并 plist 里没有 application-identifier" >&2; exit 1; }
-          [ "$tg" = "$TEAMID.com.quizgate.ios.tunnel" ] \
-            || { echo "tunnel 的 application-identifier 是 $tg" >&2; exit 1; }
-          exe=$(plutil -extract CFBundleExecutable raw -o - "$TUNNEL/Info.plist")
-          grep -qa "$TEAMID.com.quizgate.ios.tunnel" "$TUNNEL/$exe" \
-            || { echo "tunnel 的二进制里没有那条 application-identifier：entitlements 没进签名封条" >&2; exit 1; }
-          # 扩展点标识符也必须当场点验：写成 packet-tunnel-provider（那是 entitlement 的取值）
-          # 系统一样能装能签，只是永不把这枚扩展当成 tunnel provider 去加载，
-          # 于是真机上的表现是「VPN 起不来」，看起来完全像权限被拒。
-          /usr/libexec/PlistBuddy -c "Print :NSExtension:NSExtensionPointIdentifier" "$TUNNEL/Info.plist" \
-            | grep -qx "com.apple.networkextension.packet-tunnel" \
-            || { echo "tunnel 的扩展点标识符不是 com.apple.networkextension.packet-tunnel" >&2; exit 1; }
-
-          # 两枚放行出口必须**各自**在宿主和 tunnel 的成品 plist 里都读得到、而且是展开后的地址。
-          # 这一格是本轮新栽的位置：project.yml 给主 App 加了 DNS 出口、给 tunnel 漏了一枚，
-          # 编译和签名全都绿，设备上却是「扩展算不出出口 → 拒绝起隧道」，
-          # 而那一句在远程日志里和「权限没落地」长得一模一样。
-          # 读产物而不是读 project.yml：只有 Xcode 展开过一遍之后，$(…) 没定义这件事才暴露出来。
-          for pl in "$APP/Info.plist" "$TUNNEL/Info.plist"; do
-            for key in QUIZGATE_TUNNEL_ALLOW_IP QUIZGATE_TUNNEL_ALLOW_DNS; do
-              got=$(plutil -extract "$key" raw -o - "$pl" 2>/dev/null) \
-                || { echo "$pl 里丢了 $key：这一侧永远算不出放行出口，隧道会被自己拒掉" >&2; exit 1; }
-              case "$got" in
-                *'$('*|'') { echo "$pl 的 $key 没展开或为空，读到的是 [$got]" >&2; exit 1; } ;;
-              esac
-              # 形状按 VpnPlan.dnsExit 认的那一种来查（逗号后可有空格）：CI 比代码严一档的话，
-              # 将来一个空格的改动会编成"配置没问题、判定却通不过"那种假红。
-              # 八位组越界这一格 CI 不查，那是 Kit 单测里的反例（isIPv4Literal）。
-              echo "$got" | grep -Eq '^([0-9]{1,3}\.){3}[0-9]{1,3}(,[[:space:]]*([0-9]{1,3}\.){3}[0-9]{1,3})*$' \
-                || { echo "$pl 的 $key 不是点分十进制的形状：[$got]" >&2; exit 1; }
-              echo "放行出口 $key = $got（$(basename "$pl")）"
-            done
-          done
-          # 阳性对照：同一套取法查一枚不存在的键必须失败。少了这一句，上面那串断言可能是假绿 ——
-          # 而"配置没进包"和"断言根本没在查"这两件事，在这份日志里长得一模一样。
-          if plutil -extract QUIZGATE_TUNNEL_ALLOW_NOPE raw -o - "$TUNNEL/Info.plist" 2>/dev/null; then
-            echo "对照失败：不存在的键也读得出来，上面那串放行出口断言不可信" >&2; exit 1
-          fi
+          echo "$hents" | grep -q "com.apple.developer.networking" \
+            && { echo "宿主签名里还留着 networking 类 entitlement：VPN 那一腿没拆干净" >&2; exit 1; }
+          [ ! -d "$APP/PlugIns/QuizGateTunnel.appex" ] \
+            || { echo "包里还有 QuizGateTunnel.appex：这一版不该再有隧道扩展" >&2; exit 1; }
+          # 阳性对照：同一套取法查一枚**该在**的键必须成功，否则上面那条 grep 可能是假绿
+          # （比如 codesign 输出为空时 grep -q 也返回非零，"没有"和"没读到"就分不开了）。
+          echo "$hents" | grep -q "com.apple.developer.family-controls" \
+            || { echo "对照失败：宿主签名里连 family-controls 都读不到，上面那条断言不可信" >&2; exit 1; }
 
           # 架构也得当场点验：巨魔装一个只有 x86_64 切片的包，报错会写成让人误以为是签名问题的样子。
           echo "--- 宿主可执行文件架构 ---"
@@ -448,16 +381,17 @@ jobs:
           ( cd staging && zip -qry ../QuizGate.ipa Payload )
           echo "===== ipa 内容（顶层） ====="
           unzip -l QuizGate.ipa | grep -E "Payload/QuizGate.app/$|PlugIns/.*appex/$|QuizGate.app/QuizGate$"
-          echo "===== 四枚 extension 齐不齐 ====="
+          echo "===== 三枚 extension 齐不齐 ====="
           # 按 .appex 目录名去重计数：条目行里嵌套文件也带 ".appex/"，直接 grep -c 会数出几十行，
-          # 那样的「>= 4」是假的 —— 少一枚 extension 也照样过。
+          # 那样的「>= 3」是假的 —— 少一枚 extension 也照样过。
           names=$(unzip -l QuizGate.ipa | grep -oE 'PlugIns/[^/]+\.appex/' | sort -u)
           echo "$names"
           n=$(printf '%s\n' "$names" | grep -c .)
           echo "appex 去重后：$n 个"
-          # 恰好 4：monitor + shieldconfig + shieldaction + tunnel。
-          # 少哪一枚都是不同的病：少 monitor 是没计时，少 tunnel 是本轮那枚扩展压根没进包。
-          [ "$n" -eq 4 ] || { echo "ipa 里不是恰好 4 个 appex" >&2; exit 1; }
+          # 恰好 3：monitor + shieldconfig + shieldaction。
+          # 少哪一枚都是不同的病：少 monitor 是没计时，少 shield 两枚是没拦截页。
+          # 多出来的一枚只可能是隧道扩展回来了 —— 这一版已经把它整条拆掉。
+          [ "$n" -eq 3 ] || { echo "ipa 里不是恰好 3 个 appex" >&2; exit 1; }
           ls -l QuizGate.ipa
           shasum -a 256 QuizGate.ipa
 
@@ -506,7 +440,7 @@ jobs:
             || { echo "$found 里没有 Info.plist，不是完整包" >&2; exit 1; }
           n=$(unzip -l "$found" | grep -oE 'PlugIns/[^/]+\.appex/' | sort -u | grep -c .)
           echo "选中 $found，appex $n 枚"
-          [ "$n" -eq 4 ] || { echo "不是恰好 4 枚 extension，发出去也是哑包" >&2; exit 1; }
+          [ "$n" -eq 3 ] || { echo "不是恰好 3 枚 extension，发出去也是哑包" >&2; exit 1; }
           cp "$found" QuizGate.ipa
           ls -l QuizGate.ipa
           sha256sum QuizGate.ipa

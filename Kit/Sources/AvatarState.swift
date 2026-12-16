@@ -57,7 +57,7 @@ public enum AvatarPlayPolicy {
                               questionOnScreen: Bool,
                               nowMs: Int64) -> AvatarPlayState {
         // 落盾 = 该答题了。iOS 没有 Android 那个"题已发出、浮窗在等"的中间态：
-        // 掐网与那一声提示是同一秒发生的，孩子面对的就已经是"去答题"。
+        // 盾牌落下与那一声提示是同一秒发生的，孩子面对的就已经是"去答题"。
         if questionOnScreen || decision.wantsShield { return .quiz }
 
         // 闸门没在岗时不许报"在玩"：那是我们不知道，不是孩子没玩。
