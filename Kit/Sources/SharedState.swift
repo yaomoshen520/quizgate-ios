@@ -109,6 +109,19 @@ public struct SharedState: Codable, Equatable, Sendable {
     /// 12-16 真机把墙缩小到这一格：不填代号系统收、填我们存的代号不收。
     /// 不把来源落进状态，后台那条「写入1/回读-1」就说不清是哪一种被拒了。
     public var shieldTokenSource: String?
+    /// 系统调用我们盾牌模板的次数（自装机起累计，跨轮不清）。
+    ///
+    /// 为什么必须有它：`shieldReadbackApps` 那把尺子是**我们自己挑的验法**，
+    /// 而两个真能拦住 App 的同类（kingstinct `updateBlockInternal`、
+    /// focus-trollstore `applyShield`）**全都没有回读**——它们唯一的判决就是屏幕上有没有盾牌。
+    /// 所以"回读 nil"最多证明"读不回来"，不能证明"系统没写进去"。
+    /// `ShieldConfigurationDataSource.configuration(shielding:)` 是系统在**真要画盾牌时**
+    /// 才回调的入口，它被调过一次，就是"这台机器上拦截确实在发生"的一手凭据，
+    /// 且不需要孩子点任何按钮。这一格以前全程静默，于是"到点没锁"永远分不开
+    /// "写没生效"和"生效了但只在启动时判定、他没重开 App"。
+    public var shieldDrawCount: Int?
+    /// 最近一次系统画盾牌的时刻（设备墙钟毫秒），和 `shieldDrawCount` 成对写。
+    public var shieldDrawnAtMs: Int64?
     /// 服务器时间 − 本地时间。所有判定都走换算后的时间，避免孩子改系统时钟绕过。
     public var clockOffsetMs: Int64
     public var lastSyncAtMs: Int64?
@@ -164,6 +177,8 @@ public struct SharedState: Codable, Equatable, Sendable {
         self.shieldWroteApps = nil
         self.shieldReadbackApps = nil
         self.shieldTokenSource = nil
+        self.shieldDrawCount = nil
+        self.shieldDrawnAtMs = nil
         self.clockOffsetMs = 0
         self.lastSyncAtMs = nil
         self.processedEventIds = []

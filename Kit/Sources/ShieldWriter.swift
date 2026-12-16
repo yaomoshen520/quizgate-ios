@@ -14,7 +14,14 @@ import ManagedSettings
 /// 留着只会让家长在同一屏上面对三个改变含义的开关。
 public enum ShieldWriter {
 
-    private static let store = ManagedSettingsStore()
+    /// 每次动手都**新造一个 store 实例**，不复用单例。
+    ///
+    /// 理由不是审美：kingstinct 那份在生产的实现里就摆着 `refreshManagedSettingsStore()`
+    /// ——`store = ManagedSettingsStore()`，每次写之前换一个。`ManagedSettingsStore` 背后连的是
+    /// 系统那个 daemon，扩展进程的寿命又是系统说了算，一个建在 daemon 重连之前的旧实例
+    /// 会不会从此写什么都石沉大海，苹果没写过、我们也没证过。既然能锁住的同类是"每写必换新的"，
+    /// 我们就别在这一格上留一个只有我们自己有的变量。
+    private static func freshStore() -> ManagedSettingsStore { ManagedSettingsStore() }
 
     /// 这一次落盾的代号是哪来的。写入和状态记录必须走同一个判据，
     /// 各写一份就会漂成"日志说内存、盘上记归档"。
@@ -58,33 +65,49 @@ public enum ShieldWriter {
         // 没有令牌的那一格写 nil，不写空集合：空集合是对系统说"这一类我要屏蔽 0 个"，
         // 而按苹果语义那就是不屏蔽。2026-12-16 家长全选"所有 App 与类别"时 applicationTokens
         // 是空的，我们照写空集，结果库里报已落盾、屏幕上图标一个都没暗。
+        //
+        // 次序照能锁住的同类来：**先把策略格清空，再写要拦的那一格**。
+        // focus-trollstore 的 `applyShield` 是 `applications = nil` 之后才写 `applicationCategories`；
+        // kingstinct 的 `updateBlockInternal` 也在 else 分支里才把策略格置 nil。
+        // 我们以前是 `applications = 令牌` 紧跟一句 `applicationCategories = nil`——
+        // 万一 daemon 把每一次 set 当成整段 shield 的替换，那这一下就把刚写的令牌抹了，
+        // 而我们恰好又只在这之后才回读，读到的 nil 就成了自己造的假阴性。
+        let store = freshStore()
+        store.shield.applicationCategories = nil
+        store.shield.webDomainCategories = nil
         store.shield.applications = appCount == 0 ? nil : selection.applicationTokens
         store.shield.webDomains = webCount == 0 ? nil : selection.webDomainTokens
-        store.shield.applicationCategories = nil
-        // 写后回读：store 的属性由系统 daemon backing。设进去再读出来若对不上，
-        // 就是 daemon 没认这次写（侧载/provisioning 那一层），不是我们没写。
-        // 这是「写了但系统不执行」在本机唯一拿得到的读数。
+        // 写后回读：读的是**同一个实例**（换实例读会读到另一段会话，那不是验法那是新变量）。
+        // 但要注意这把尺子的分量：两个能真拦住 App 的同类**全都没有回读这一步**，
+        // 它们判生效用的是"屏幕上有没有出现盾牌"。所以回读对不上只证明"读不回来"，
+        // 不等同于"系统没写进去"——真正的一手凭据是 ShieldConfigurationExtension
+        // 被系统调用（`shieldDrawCount`），这一版已经把它接上上报了。
         // 用纯 String 拼接而不是「插值字面量 + 插值字面量」：后者经 -O 折叠后，
         // 回读那一段的字面量在 Mach-O 里扫不到（实测 回读/cats=/web= 全 0 命中），
         // 无法离线证明回读真编进了包。前导标签刻意 >15 字节，落 __cstring 可被扫到。
         let readApps = store.shield.applications?.count ?? -1
         let readWeb = store.shield.webDomains?.count ?? -1
+        let keptPolicy = store.shield.applicationCategories != nil
         // 确认条件跟着写进去的内容走：只写了域名时回读 apps 本来就该是 0，
         // 那时候能证明 daemon 认了的是域名那一格。
         let confirmed = appCount > 0 ? readApps == appCount : readWeb == webCount
         let wrote = "落盾写入选择 apps=" + String(appCount) + " cats=" + String(catCount)
             + "（分类不写） web=" + String(webCount) + " iec=" + String(selection.includeEntireCategory)
         let readback = "写后回读系统盾 apps=" + String(readApps) + " web=" + String(readWeb)
+            + " 策略格=" + (keptPolicy ? "还在" : "nil")
         DiagLog.record("shield", wrote, level: .warn)
         DiagLog.record("shield", readback, level: .warn)
         return .applied(wroteApps: appCount, readBackApps: readApps, confirmed: confirmed)
     }
 
-    /// 解盾。清一格没写过的 store 没有任何副作用，所以三格一起清干净。
+    /// 解盾。清一格没写过的 store 没有任何副作用，所以四格一起清干净。
+    /// 这里刻意**不**调 `clearAllSettings()`：那会连别人（同一枚 App 的其它管控）写的设置一起抹掉。
     public static func clear() {
+        let store = freshStore()
         store.shield.applications = nil
         store.shield.applicationCategories = nil
         store.shield.webDomains = nil
+        store.shield.webDomainCategories = nil
     }
 
     /// 一次性形状探针：写「所有 App 都上盾、白名单留空」，读一次，`clearAfterMs` 后自动清。
@@ -99,6 +122,7 @@ public enum ShieldWriter {
     /// 返回值只说明"这次写有没有被 store 收下"，不等于孩子面前真出现了盾牌。
     @discardableResult
     public static func probeShieldAll(clearAfterMs: Int = 3_000) -> Bool {
+        let store = freshStore()
         store.shield.applications = nil
         // 空集合让 Swift 自己推：上一版写死 Set<ApplicationToken>()
         // 在 CI 上编红（exit 65）——`.all(except:)` 收的是随实体变的令牌别名，拼死类型就挂。

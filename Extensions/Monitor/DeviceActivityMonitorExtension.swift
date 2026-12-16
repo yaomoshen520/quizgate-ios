@@ -132,6 +132,9 @@ final class DeviceActivityMonitorExtension: DeviceActivityMonitor {
                            + " ruleVersion=" + String(state.rule?.version ?? -1)
                            + " shieldApplied=" + String(state.shieldApplied)
                            + " wrote=" + String(didWriteShield)
+                           // 系统画盾牌的累计次数。回读说"没收到"而这一格在涨，
+                           // 病根就在我们的验法上，不在签名上——这两件事的修法完全相反。
+                           + " shieldDraw=" + String(state.shieldDrawCount ?? 0)
                            + " bound=" + String(state.deviceBound)
                            + " token=" + (state.deviceToken == nil ? "none" : "have"),
                        level: didWriteShield ? .warn : .info,
@@ -142,7 +145,9 @@ final class DeviceActivityMonitorExtension: DeviceActivityMonitor {
         // 「时间到了孩子还能玩」就永远查不下去。
         // 但这一句必须以写后回读为凭：回读对不上就是 daemon 没认这次写，
         // 报 shieldApplied 等于替孩子把门开着还跟家长说锁了。
-        let readbackNote = "写入\(state.shieldWroteApps.map(String.init) ?? "?")/回读\(state.shieldReadbackApps.map(String.init) ?? "?")"
+        // 带上画盾次数是必需的：回读 nil 而这一格在涨，说明拦其实生效了、
+        // 错的是我们那把"写后回读"的尺子（同类从不回读），两者修法相反。
+        let readbackNote = "写入\(state.shieldWroteApps.map(String.init) ?? "?")/回读\(state.shieldReadbackApps.map(String.init) ?? "?")/画盾\(state.shieldDrawCount ?? 0)次"
         if didWriteShield {
             if !decision.wantsShield {
                 report(kind: .shieldCleared,

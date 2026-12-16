@@ -877,6 +877,9 @@ final class AppModel: ObservableObject {
             ("playedMs", String(state.ledger.playedMs)),
             ("unlockUntil", String(state.ledger.unlockUntilMs ?? -1)),
             ("shieldApplied", String(state.shieldApplied)),
+            // 系统真画过几次盾牌。这是比 `shieldApplied` 更硬的一格：
+            // 前者来自我们的写后回读（同类从不用的验法），后者来自系统在画盾牌时的回调。
+            ("shieldDraw", String(state.shieldDrawCount ?? 0)),
             ("activity", state.monitoringActivity ?? "nil"),
             ("dailyDone", String(state.dailyLimitReachedOnDay ?? -1)),
             ("outbox", String(OutboxStore.load().count)),
@@ -901,7 +904,7 @@ final class AppModel: ObservableObject {
         if ShieldWriter.reconcile(decision: current, state: &mutated,
                                   live: selection) {
             state = mutated
-            let readback = "写入\(state.shieldWroteApps.map(String.init) ?? "?")/回读\(state.shieldReadbackApps.map(String.init) ?? "?")/代号\(state.shieldTokenSource ?? "?")"
+            let readback = "写入\(state.shieldWroteApps.map(String.init) ?? "?")/回读\(state.shieldReadbackApps.map(String.init) ?? "?")/代号\(state.shieldTokenSource ?? "?")/画盾\(state.shieldDrawCount ?? 0)次"
             if !current.wantsShield {
                 reportGateEvent(kind: .shieldCleared, detail: "\(current.shieldEvidence)（主 App 重算）")
             } else if state.shieldApplied {
