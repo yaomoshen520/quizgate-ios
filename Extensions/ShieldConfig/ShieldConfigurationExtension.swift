@@ -9,26 +9,31 @@ import QuizGateKit
 final class ShieldConfigurationExtension: ShieldConfigurationDataSource {
 
     override func configuration(shielding application: Application) -> ShieldConfiguration {
-        makeConfiguration(application: "app:" + (application.bundleIdentifier ?? "?"))
+        makeConfiguration(tag: "按App拦")
     }
 
     override func configuration(shielding application: Application,
                                 in category: ActivityCategory) -> ShieldConfiguration {
-        makeConfiguration(application: "appInCat:" + (application.bundleIdentifier ?? "?"))
+        makeConfiguration(tag: "按App且带分类拦")
     }
 
     // 域名这两枚的重载标签仍是 shielding（不是 shieldingWebDomain）—— 系统按参数类型区分，
     // 写错标签不会少一个盾牌，只会让整个 extension target 编不过。
     override func configuration(shielding webDomain: WebDomain) -> ShieldConfiguration {
-        makeConfiguration(application: "domain:" + webDomain.domain)
+        makeConfiguration(tag: "按域名拦")
     }
 
     override func configuration(shielding webDomain: WebDomain,
                                 in category: ActivityCategory) -> ShieldConfiguration {
-        makeConfiguration(application: "domainInCat:" + webDomain.domain)
+        makeConfiguration(tag: "按域名且带分类拦")
     }
 
-    private func makeConfiguration(application: String) -> ShieldConfiguration {
+    /// - Parameter tag: 哪个重载被调到了。**刻意不去读 `application.bundleIdentifier`**——
+    ///   那个属性在不装 Xcode 的机器上我既证不了存在、也证不了可空性，而猜错一次
+    ///   SDK 成员名已经白烧过两轮 CI 排队（见 SharedState/ShieldWriter 里那两条同类教训）。
+    ///   "被拦的是哪一颗 App" 这一格留给 ShieldAction 那边拿（它拿的是真 token），
+    ///   这一版只要答"系统有没有画盾牌、画了几次、走的是哪个重载"。
+    private func makeConfiguration(tag: String) -> ShieldConfiguration {
         // 这一句是"系统真在画盾牌"的唯一一手凭据：这个回调只会被系统在被拦 App 的启动判定上调用。
         // 以前这里全程静默，于是「回读 nil」就成了拦截没生效的孤证——而那把尺子是两个能锁住的
         // 同类都没用过的验法。计数落进 App Group，由心跳带到后台，不需要孩子点任何按钮。
@@ -38,7 +43,7 @@ final class ShieldConfigurationExtension: ShieldConfigurationDataSource {
             state.shieldDrawnAtMs = Int64(Date().timeIntervalSince1970 * 1000)
             DiagLog.record("shield",
                            "系统调用盾牌模板 累计第" + String(state.shieldDrawCount ?? 1)
-                               + "次 被拦对象=" + application,
+                               + "次 走的是" + tag + "这一格",
                            level: .warn, nowMs: state.nowMs())
         }
         // 写盘失败（状态还是 absent，比如刚卸载重装那一段时间）不能让盾牌画不出来：
