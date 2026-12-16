@@ -33,8 +33,8 @@ public enum ShieldWriter {
 
     /// 这一次落盾的代号是哪来的。applyWhitelist 和状态记录必须走同一个判据，
     /// 各写一份就会漂成"日志说内存、盘上记归档"。
-    public static func tokenSource(_ liveTokens: Set<ApplicationToken>?) -> String {
-        (liveTokens?.isEmpty == false) ? "内存" : "归档"
+    public static func tokenSource(_ live: FamilyActivitySelection?) -> String {
+        (live?.applicationTokens.isEmpty == false) ? "内存" : "归档"
     }
 
     public enum ApplyResult: Equatable {
@@ -105,23 +105,22 @@ public enum ShieldWriter {
     @discardableResult
     public static func applyWhitelist(
         selectionData: Data?, kind: StoreKind = .standard,
-        liveTokens: Set<ApplicationToken>? = nil
+        live: FamilyActivitySelection? = nil
     ) -> ApplyResult {
         let store = target(kind)
         // 代号有两个来源：内存里那份刚选出来的（没过盘），和共享格里存过再取回来的。
         // 这两个必须能在读数里分开——12-16 实测"不填代号系统收、填我们存的代号系统不收"，
         // 到底是"我们往返弄坏了"还是"代号本身不算数"，就差这一格。
-        let source = tokenSource(liveTokens)
-        let tokens: Set<ApplicationToken>
-        if source == "内存", let live = liveTokens {
-            tokens = live
-        } else {
-            guard let selection = SelectionArchive.decode(selectionData) else {
-                DiagLog.record("shield", "白名单落盾跳过：选择解不出", level: .warn)
-                return .noTokens
-            }
-            tokens = selection.applicationTokens
+        let source = tokenSource(live)
+        // 刻意不写出令牌的类型名：这个 SDK 里它是顶层类型还是嵌套成员，我没有一次编译成功
+        // 能证明（CI 只说过「不是 FamilyActivitySelection 的成员」）。写成推断形式，
+        // 元素类型由 `applicationTokens` 自己带出来，名字拼错这种坑就再也踩不到。
+        let archived = source == "内存" ? nil : SelectionArchive.decode(selectionData)
+        if source == "归档", archived == nil {
+            DiagLog.record("shield", "白名单落盾跳过：选择解不出", level: .warn)
+            return .noTokens
         }
+        let tokens = (source == "内存" ? live?.applicationTokens : archived?.applicationTokens) ?? []
         let allowed = tokens.count
         guard allowed > 0 else {
             DiagLog.record("shield", "白名单一个 App 都没选，拒绝全屏蔽（会把闸门自己也锁在门外）", level: .error)
@@ -183,19 +182,19 @@ public enum ShieldWriter {
     @discardableResult
     public static func reconcile(
         decision: GateDecision, state: inout SharedState,
-        liveTokens: Set<ApplicationToken>? = nil
+        live: FamilyActivitySelection? = nil
     ) -> Bool {
         guard GatePolicy.needsShieldWrite(decision: decision, currentlyApplied: state.shieldApplied) else {
             return false
         }
         let kind: StoreKind = state.shieldNamedStore == true ? .named : .standard
         state.shieldStoreKind = kind.label
-        state.shieldTokenSource = tokenSource(liveTokens)
+        state.shieldTokenSource = tokenSource(live)
         if decision.wantsShield {
             // 两条形状二选一：白名单档在侧载下被系统收（实测），令牌档不收。
             // 走哪条由家长在设置页拨，不在这里猜设备类型。
             let outcome = state.shieldWhitelist == true
-                ? applyWhitelist(selectionData: state.selectionData, kind: kind, liveTokens: liveTokens)
+                ? applyWhitelist(selectionData: state.selectionData, kind: kind, live: live)
                 : apply(selectionData: state.selectionData, kind: kind)
             switch outcome {
             case .applied(let wrote, let read, let confirmed):
