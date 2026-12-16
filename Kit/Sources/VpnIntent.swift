@@ -139,6 +139,9 @@ public enum VpnIntentPlan {
         var armed = true
         if case .cannotEnforce = decision { armed = false }
         if case .allow(.disabledByParent) = decision { armed = false }
+        // 本机把断网这一腿关了 ⇒ 隧道不常驻、也无从换档。判定照算（盾牌那条腿要它），
+        // 只是不再让网络这一腿参与 —— 关掉之后手机上"通不通网"就不再是读数来源。
+        if state.vpnCutEnabled == false { armed = false }
 
         // 该不该现在就掐：判定说该拦，到点时刻就落在当下。
         // 判定说还早，就交本轮阈值到点的那个时刻；本轮起始时刻读不到（还没配过监控）时，

@@ -70,6 +70,28 @@ final class AppModel: ObservableObject {
     /// 做成开关是因为 .child 的系统弹窗要家长在同一家庭组里点，调试时很难反复触发。
     @Published var useChildAuthorization = true
 
+    /// 「到点断网」这一腿的本机开关。关掉之后隧道当场停，闸门只剩系统屏蔽那一条腿。
+    ///
+    /// 为什么要有这一格：断网和落盾混在一起时，"手机还能不能用"分不清是哪条通道给的结论
+    /// ——12-16 就是这样：断网生效掩盖了盾牌从没落地。关掉它，锁没锁就只有一个来源。
+    /// 存本机状态而不是规则字段：规则每 30 秒被服务端覆盖，测试开关得活过下一次同步。
+    var vpnCutEnabled: Bool {
+        get { state.vpnCutEnabled != false }
+        set {
+            let on = newValue
+            guard on != (state.vpnCutEnabled != false) else { return }
+            state.vpnCutEnabled = on
+            persist()
+            let note = on ? "开" : "关"
+            DiagLog.record("vpn", "断网这一腿本机开关=" + note, level: .warn)
+            reportGateEvent(kind: .gateInterrupted,
+                            detail: on ? "断网这一腿已重新打开（两条腿都在）"
+                                       : "断网这一腿已被手动关掉，本轮只验系统屏蔽这一条腿")
+            // 必须立刻重算：不重算的话排期还留在上一档，隧道要等下一次心跳才停。
+            reconcileShield()
+        }
+    }
+
     private let monitoring = MonitoringController()
     private let cutoff = VpnCutoff()
     private var heartbeatTask: Task<Void, Never>?

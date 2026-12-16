@@ -25,6 +25,7 @@ struct SetupView: View {
                               spacing: Theme.Space.s4) {
                         authorizationCard
                         selectionCard
+                        channelsCard
                         promptCard
                         bindCard
                     }
@@ -97,6 +98,30 @@ struct SetupView: View {
             }
             .buttonStyle(PrimaryButtonStyle(disabled: model.state.authorization?.isApproved != true))
             .disabled(model.state.authorization?.isApproved != true)
+        }
+        .card()
+    }
+
+    /// 闸门的两条腿分开摆：断网可以先关掉，让"系统屏蔽到底落不落地"单独可读。
+    /// 刻意不是编号步骤 —— 它不是"要做的一次性动作"，而是一格可以随时拨回来的状态。
+    private var channelsCard: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.s4) {
+            Text("拦截用的两条腿")
+                .font(.system(size: Theme.Text.body, weight: .bold))
+                .foregroundStyle(Theme.Palette.ink)
+            Text("一条是系统屏蔽（图标变灰、点开出现拦截页），一条是到点断网。两条一起开着时，"
+                 + "手机还能用说明不了是哪条腿没生效。")
+                .font(.system(size: Theme.Text.label))
+                .foregroundStyle(Theme.Palette.inkSoft)
+            Toggle("到点断网（VPN）", isOn: $model.vpnCutEnabled)
+                .font(.system(size: Theme.Text.label))
+                .tint(Theme.Palette.brand500)
+            let note = model.vpnCutEnabled
+                ? "断网开着：到点会断网，也会落盾。"
+                : "断网已关掉：到点不再断网，只验系统屏蔽这一条腿。"
+            Text(note)
+                .font(.system(size: Theme.Text.label))
+                .foregroundStyle(model.vpnCutEnabled ? Theme.Palette.inkSoft : Theme.Palette.warn)
         }
         .card()
     }

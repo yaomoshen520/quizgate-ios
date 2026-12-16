@@ -114,7 +114,7 @@ final class MonitoringController {
                     applications: selection.applicationTokens,
                     categories: selection.categoryTokens,
                     webDomains: selection.webDomainTokens,
-                    threshold: DateComponents(minute: step * (index + 1))
+                    threshold: MonitoringNames.threshold(minutes: step * (index + 1))
                 )
         }
         try center.startMonitoring(activity, during: cycleSchedule, events: events)
@@ -132,7 +132,7 @@ final class MonitoringController {
                     applications: selection.applicationTokens,
                     categories: selection.categoryTokens,
                     webDomains: selection.webDomainTokens,
-                    threshold: DateComponents(minute: rule.dailyLimitMinutes)
+                    threshold: MonitoringNames.threshold(minutes: rule.dailyLimitMinutes)
                 )
             ])
         }

@@ -102,6 +102,27 @@ final class VpnIntentTests: XCTestCase {
         XCTAssertEqual(built.route(atLocal: local), .cutoff)
     }
 
+    /// 本机把断网这一腿关掉 ⇒ 同一个"该落盾"的判定，排期必须既不常驻也不掐。
+    /// 反例两条都要能报红：漏了这道闸（armed 还留着 true），以及顺手把判定也改了
+    /// （判定跟着变 allow ⇒ 盾牌那条腿会被一起关掉，开关越权）。
+    func testVpnCutSwitchOffDisarmsScheduleWithoutTouchingDecision() {
+        var state = approvedState(playedMs: 30 * 60_000)
+        state.monitoringStartedAtMs = server - 30 * 60_000
+        let decision = GatePolicy.decide(state, nowMs: server)
+        XCTAssertEqual(decision, .shield(.thresholdReached))
+        XCTAssertTrue(VpnIntentPlan.build(state: state, decision: decision, seq: 1,
+                                          nowMs: server, localNowMs: local).armed,
+                      "没这格开关之前它就该是armed，否则下面那条断言没有对照物")
+
+        state.vpnCutEnabled = false
+        let off = VpnIntentPlan.build(state: state, decision: decision, seq: 2,
+                                      nowMs: server, localNowMs: local)
+        XCTAssertFalse(off.armed)
+        XCTAssertEqual(off.route(atLocal: local), .pass)
+        XCTAssertEqual(GatePolicy.decide(state, nowMs: server), .shield(.thresholdReached),
+                       "开关只准停断网这一腿，判定照旧落盾")
+    }
+
     func testUnderThresholdBuildsPassingIntent() {
         var state = approvedState(playedMs: 5 * 60_000)
         state.monitoringStartedAtMs = server - 5 * 60_000

@@ -30,4 +30,16 @@ public enum MonitoringNames {
     public static func cycleEvent(index: Int) -> String {
         "step-\(index)"
     }
+
+    /// 分钟 → 设备活动阈值用的时长形状。
+    ///
+    /// 为什么不能写成 `DateComponents(minute: 120)`：DateComponents 自己不做归一化，
+    /// 分钟位填超过 59 的值不是这个 API 认的"时长"。12-16 在 177 上实测到的就是这个：
+    /// `dailyLimitMinutes=120` 的那条活动在 playedMs=0（一次都没用过）时就来了回调，
+    /// 也就是阈值被读成了 0 ⇒ 日限额永远"立刻用尽"，于是每一步阶梯到点都被贴上
+    /// 「今日时长已用完」，家长按这句话去调额度只会越调越错。小时位和分钟位分开填才是对的形状。
+    public static func threshold(minutes: Int) -> DateComponents {
+        let total = max(minutes, 0)
+        return DateComponents(hour: total / 60, minute: total % 60)
+    }
 }

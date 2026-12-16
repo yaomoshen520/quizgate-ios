@@ -174,6 +174,17 @@ message DeviceApps {
   int32 extensions_used = 10;
   string game_state = 11;
   PlayState play_state = 12;
+  // ── 桌面图标状态（家长后台那一格的读数来源）──────────────────────
+  // 挂在 list-apps 而不是另开一条查询：那一屏的设备行本来就是家长找这台手机的地方，
+  // 状态拆到第二个接口上，迟早出现"概览说藏了、这一屏说没藏"。
+  bool app_icon_hidden = 13;
+  // 设备量到这一格的时刻（毫秒）。0＝这台客户端不报这一格，界面念"未上报"、不挂状态色。
+  int64 icon_checked_at_ms = 14;
+  // 守护常驻通知是否可见（心跳原样带上来，服务端不换算）。这一格决定后台那颗
+  // 「把图标藏起来」能不能按：通知没了还藏图标，等于把家长自己关在门外。
+  bool watchdog_notification_active = 15;
+  // 0＝这台客户端根本不报这一格（旧包、iOS）。和上面那枚必须成对读，理由同 icon_checked_at_ms。
+  int64 watchdog_notification_checked_at_ms = 16;
 }
 message ListAppsReply { repeated DeviceApps devices = 1; }
 message ClassifyAppRequest {
@@ -275,6 +286,10 @@ message AnswerReply {
   AchievementState achievement = 4;
   // 本次新解锁的徽章标题，孩子端用来弹一下。
   repeated string new_badges = 5;
+  // 答对攒够一竿时，服务端算完之后的余额。答错也带（就是原样不动），
+  // 端上因此只需要照这一格画，不用自己另记一套计数。
+  // 老客户端不认第 6 号字段会原样忽略，等于钓鱼这一格在它上面压根不存在。
+  CatchBalance catch_balance = 6;
 }
 
 // 家长读某个孩子的答题成就。归属校验在服务层走 ChildScope，越界 child_id 与不存在回同一句话。
@@ -302,6 +317,11 @@ message ChildAchievementReply {
 message RemoteCommandRequest {
   string child_id = 1;
   string kind = 2;
+  // 空＝该孩子名下全部设备（清单同意那种"本来就整孩生效"的命令走这一档）；
+  // 填了＝只点这一台，服务端会验这台确实挂在这个孩子名下，不认的编号直接拒。
+  // show-app-icon 必须走指名这一档：图标是逐台的决定，家长在平板上故意藏着的图标，
+  // 不该被"把手机那台的图标放回来"顺手点亮。
+  string device_id = 3;
 }
 
 message RemoteCommandReply {
@@ -360,6 +380,24 @@ message HeartbeatRequest {
   // 心跳这一侧只标记不阻断：闸门在孩子手机上停掉，损失的是保护本身，
   // 而"换了签名"这件事系统本来就拦着（不同钥匙覆盖安装装不上），真出现就是台账里那一行。
   string signer_cert_sha256 = 13;
+  // 桌面图标此刻在这台机器上是不是被藏起来了（launcher alias 处于 DISABLED）。
+  //
+  // 为什么要报：隐藏入口只长在手机上，一旦家长把常驻通知也划掉、或者 ROM 把通知通道关了，
+  // 这台机器就再没有第二个进得去的地方——他既找不到 App，也不知道"其实它还在装"。
+  // 后台有了这一格，才能给出"让图标回到桌面"那一按。
+  bool app_icon_hidden = 14;
+  // 这个读数是设备什么时候量过的（毫秒）。0＝这台客户端根本不报这一格（旧版本），
+  // 界面必须念成"未上报"，不能因为 app_icon_hidden 的默认值是 false 就说"图标在桌面"——
+  // 那正是"没读数"被涂成"干净"的老坑。
+  int64 icon_checked_at_ms = 15;
+  // ── 守护常驻通知此刻在这台手机上看不看得见 ──────────────────────
+  // 为什么现在要这一格：桌面图标一旦藏起来，家长在这台机器上能点回来的入口就只剩这条通知。
+  // 后台要敢按"远程把图标藏起来"，前提必须是那个入口当场被证实还活着；否则就是
+  // 家长亲手把自己锁在外面，而锁上的那一刻他什么都看不见。
+  // 和 app_icon_hidden 同一个理由成对带时间戳：0＝这台客户端不报这一格（旧包/iOS），
+  // 界面念"未上报"，绝不能把默认值 false 念成"通知被关了"——那是把"没读数"涂成"出事了"。
+  bool watchdog_notification_active = 16;
+  int64 watchdog_notification_checked_at_ms = 17;
 }
 
 message HeartbeatReply {
@@ -385,6 +423,10 @@ message HeartbeatReply {
   PetOutfit pet_outfit = 9;
   repeated int32 owned_accessory_ids = 10;
   LogUploadMode log_upload_mode = 11;
+  // 鱼获余额也走心跳兜一次对齐：答题回执可能丢（孩子答完就锁屏），
+  // 但"还剩几竿"这件事必须在家的时候是对的。和 owned_pet_ids 同一个理由——
+  // 不进 RuleSnapshot，免得钓一竿就把规则版本抬上去、把孩子本轮计时清零。
+  CatchBalance catch_balance = 12;
 }
 
 // ── 拆闸门事件（孩子动手的证据）──────────────────────────
@@ -564,6 +606,10 @@ message ListChildrenRequest {
 
 message ListChildrenReply {
   repeated ChildSummary children = 1;
+  // 账号级的绑定额度也随这一屏下来：家长平时就该看见"名下已绑几台、还能绑几台"，
+  // 而不是等到认领被拒那一刻才知道满了。0 = 管理员没设这一档（不限）。
+  int32 device_limit = 2;
+  int32 devices_bound = 3;
 }
 
 // 家长打开后台就能看到的那一屏：顶部红条读 offline，告警列表读 alerts。
@@ -649,6 +695,36 @@ message BindDeviceReply {
   bool bound = 1;
   string device_id = 2;
   string message = 3;
+  // 到量这一格得让界面认得出来：只回一句中文的话，"名下满了"和"码打错了"在界面上长得一样，
+  // 家长唯一能做的动作就变成反复重试同一枚正确的码。
+  int32 device_limit = 4;      // 0＝不限
+  int32 devices_bound = 5;     // 这个家长账号名下已经挂了几台
+}
+
+// 一个家长账号名下最多能绑几台。放在 admin_setting 而不是发版配置里，理由和自助注册那枚开关
+// 一样：这是敞口，收紧它不该等下一次发版。
+message GetBindLimitRequest {
+}
+
+message BindLimit {
+  int32 device_limit = 1;      // 0＝不限
+  // 出厂值：库里那一行还不存在时读到的就是它。改默认值要连着看测试，别只改这一格。
+  int32 default_device_limit = 2;
+  // 现在实际挂着最多设备的那位家长名下有几台——收紧额度前先看清会不会当场把存量用户锁在门外。
+  int32 max_bound_by_one_parent = 3;
+  int64 parents_over_limit = 4;  // 按当前额度已经超额的老师数（收紧后的存量敞口）
+}
+
+message GetBindLimitReply {
+  BindLimit limit = 1;
+}
+
+message SaveBindLimitRequest {
+  int32 device_limit = 1;      // 0＝不限
+}
+
+message SaveBindLimitReply {
+  BindLimit limit = 1;
 }
 
 // 认领的反向动作。删档之前必须先把设备从这个名字下摘干净，所以家长要看得见"名下到底有几台、都是哪台"：
@@ -1311,6 +1387,65 @@ message PetStateReply {
   repeated AccessoryPrice accessory_prices = 6;
   repeated int32 owned_accessory_ids = 7;
   PetOutfit outfit = 8;
+  // 鱼获商店的价目，跟着同一份账本回来。为什么不另开一个"钓鱼商店"接口：
+  // 孩子看装扮那一屏本来就要拉这份回包，多开一口就是让端上把两个来源拼成一张表——
+  // 拼错一次就是"标价 3 条鱼、扣 5 条"。老客户端不认第 9 号字段会原样忽略，
+  // 等于它继续只画积分那一列，不会画出半个鱼获界面。
+  repeated CatchPrice catch_prices = 9;
+  // 钓竿与鱼获的余额也一起带回来。为什么不在这里再开一份"钓鱼专用回包"：
+  // 兑换的产物本来就是一件装扮，孩子那一屏要一次看全"花了多少鱼、还剩多少、穿上没有"，
+  // 拆成两份回包就得在端上拼，拼错一次就是显示 3 条、扣了 5 条。
+  CatchBalance catch_balance = 10;
+}
+
+// ── 钓鱼：答对题换钓竿，攒鱼获换装扮 ──────────────────────
+//
+// 这一族和答题积分是**两本独立的账**。`child_achievement.points` 那一行是整行 upsert
+// （AchievementStore.save 写 `points = values(points)`），鱼获若挂在同一行上，
+// 一次答题回写就会把鱼获余额连着一并盖掉。所以另起一表一账，兑换也只认鱼获。
+
+enum CatchId {
+  // proto3 的 0 分不出"没填"和"填了 0"，所以 0 号刻意不是一条鱼：
+  // 端上报 0 服务端按"这次没钓上来"处理，只扣竿不加鱼获。
+  CATCH_UNSPECIFIED = 0;
+  MINNOW = 1; // 小鲫，常见
+  CRUCIAN = 2; // 鲫鱼
+  PERCH = 3; // 鲈鱼，要拉杆拉得准
+  KOI = 4; // 锦鲤，稀有
+}
+
+// 余额两格：还能钓几竿、已攒下几条鱼获。答题回执和心跳共用同一份。
+message CatchBalance {
+  int32 rods = 1;
+  int32 catches = 2;
+}
+
+// 一件装扮要几条鱼。目录与价都写死在服务端（domain/CatchRules），
+// 端上一律照这份画，不许自己抄一遍数字。
+message CatchPrice {
+  int32 accessory_id = 1;
+  string label = 2;
+  int32 cost_catches = 3;
+}
+
+// 上报一次钓获：服务端扣 1 竿、按鱼种折成鱼获条数，回整个账本。
+// 鱼种是端上判定的（拉杆时机在手机上算），服务端只复核两件事：
+// 竿够不够、当日鱼获有没有超上限。这是一条明写的信任边界，不是漏了校验——
+// 见 CatchRules 上那段注释。
+message CastCatchRequest {
+  CatchId catch_id = 1;
+  // 一次下竿一个幂等键（端上生成的短随机串）。为什么不用时间戳当键：
+  // 同一毫秒内两次上报会撞 child_catch_ledger 上的唯一键，第二次直接抛数据库异常，
+  // 孩子看到的是"钓上了却没反应"。形状照 membership_order.idempotency_key 那条。
+  string cast_key = 2;
+}
+
+// 用鱼获换装扮。`expected_cost` 是孩子界面上标价的那个数，服务端拿它和账本对：
+// 不等就回"价格已更新"而不是按新价扣。为什么留着这一格：装扮价一旦改过，
+// 孩子屏幕上还挂着旧价，静默按新价扣就是"我没点确认它就花了我的鱼"。
+message RedeemCatchRequest {
+  int32 accessory_id = 1;
+  int32 expected_cost = 2;
 }
 
 message CreateChildRequest {
@@ -1833,4 +1968,50 @@ message EnvProbeItem {
 
 message ListEnvProbeReply {
   repeated EnvProbeItem reports = 1;
+}
+
+// ============================================================================
+// 微信小程序免登（2026-12-04 拍板：小程序不做注册页，微信授权换 openid，命中即免登）
+//
+// 这一段的形状刻意做到"不改登录、不改注册"：
+//   /public/mp-login   —— 匿名，wx.login 的 code 换 openid。已绑＝直接发令牌；
+//                          没绑＝只发一张短时效 bind_ticket，什么都不建。
+//   /parent/mp-bind    —— 要 PARENT 令牌。老家长先用口令 /parent/login 登进来、
+//                          新家长先走现有 /parent/register（那条仍然吃注册码闸），
+//                          然后同一个 bind_ticket 挂到"当前这个账号"上。
+// 两拨人共用第二条，所以绑定逻辑只有一份。
+//
+// 令牌复用 AccountStore.issueToken("parent", id)：ISSUED_TOKEN 那枚正则本来就认
+// parent-<48hex>，GateAuthFilter 一行不用动。
+// ============================================================================
+
+message MpLoginRequest {
+  // wx.login 拿到的凭证。官方口径：一次性、5 分钟过期，用过就废。
+  // 所以这一发失败不能重试同一个 code——要重新 wx.login 再取一枚。
+  string code = 1;
+}
+
+message MpLoginReply {
+  // false 时下面四格全空，只有 bind_ticket 有值。
+  bool bound = 1;
+  string parent_token = 2;
+  // 给未绑的那一支用：绑定页带着它去 /parent/mp-bind。
+  string bind_ticket = 3;
+  // 与 LoginReply 同形，免登首屏不用二次拉孩子列表。
+  repeated ChildSummary children = 4;
+  string role = 5;
+  // 六种读数不能压成"成/不成"：客户端拿到 disabled 要知道这条路根本没开（别在绑定页上转圈），
+  // 拿到 bad-code 要知道必须重新 wx.login 再取一枚（code 是一次性的，重试同一枚必然再失败），
+  // 拿到 retry 才可以原样再试一次。字段号底账：本消息在加这一条之前最大用到 5。
+  string status = 6;
+}
+
+message MpBindRequest {
+  string bind_ticket = 1;
+}
+
+message MpBindReply {
+  // 回执重新读一遍现值（和 saveMode 同一个口径），而不是把"我刚才想写什么"原样吐回去。
+  // 界面据此说"这个微信号现在真的认得你了"。
+  bool bound = 1;
 }
