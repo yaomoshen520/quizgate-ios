@@ -531,15 +531,16 @@ jobs:
           trap 'echo "::error::发布第 $LINENO 行失败（最后执行的命令见 set -x 轨迹）"' ERR
           set -x
           TAG=ios-build
-          gh release view "$TAG" >/dev/null 2>&1 \
-            || gh release create "$TAG" --target "$GITHUB_SHA" \
+          # 每条 gh 都要显式 -R：本 job 没有 actions/checkout，gh 在「不是 git 工作区」的目录里
+          # 认不出仓库，7149c3d 那轮就是在这里 exit 1（annotation 报的「发布第 8 行」= 下面这条）。
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            || gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
                  --title "iOS 最新构建（滚动）" \
                  --notes "永远指向最近一轮构建的 ipa，供真机侧载与自动化拉取。只保留一枚。"
-          gh release upload "$TAG" QuizGate.ipa --clobber
-          # 这三条分开：上一轮整段 set -e 串着跑，退出码 1 落在哪一行读不到日志就无从知道。
+          gh release upload "$TAG" QuizGate.ipa -R "$GITHUB_REPOSITORY" --clobber
           # upload 是唯一"必须成"的；edit 只记 target（拉包判据已改成比 ETag，不靠它），
-          # 最后的 HEAD 自检更是只用来报信，都不该把已经传上去的包判成失败。
-          gh release edit "$TAG" --target "$GITHUB_SHA" --latest \
+          # 最后的 HEAD 自检只报信，都不该把已经传上去的包判成失败。
+          gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
             || echo "::warning::release edit 失败，资产已上传，target 记号没更新"
 
           URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/QuizGate.ipa"
