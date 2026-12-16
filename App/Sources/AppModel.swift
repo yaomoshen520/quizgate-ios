@@ -76,10 +76,10 @@ final class AppModel: ObservableObject {
     /// ——12-16 就是这样：断网生效掩盖了盾牌从没落地。关掉它，锁没锁就只有一个来源。
     /// 存本机状态而不是规则字段：规则每 30 秒被服务端覆盖，测试开关得活过下一次同步。
     var vpnCutEnabled: Bool {
-        get { state.vpnCutEnabled != false }
+        get { state.vpnCutEnabled == true }
         set {
             let on = newValue
-            guard on != (state.vpnCutEnabled != false) else { return }
+            guard on != (state.vpnCutEnabled == true) else { return }
             state.vpnCutEnabled = on
             persist()
             let note = on ? "开" : "关"

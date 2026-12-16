@@ -100,9 +100,9 @@ public struct SharedState: Codable, Equatable, Sendable {
     /// 这两个数只有写的那个进程拿得到，带它们上报才能远程分清"没写"和"写了但系统不认"。
     public var shieldWroteApps: Int?
     public var shieldReadbackApps: Int?
-    /// VPN 掐网这一腿的开关。nil / true = 开。
+    /// VPN 掐网这一腿的开关。**nil 也算关**（测试期口径：要断网得手动拨开）。
     /// 为什么要这么一格：12-16 实测到"断网生效、盾牌不落"，两条通道混在一起就分不清
-    /// 盾牌是没写、写了不收、还是被断网掩盖了。关掉这一腿，系统屏蔽才能单独判。
+    /// 盾牌是没写、写了不收、还是被断网掩盖了；而断网一开还会顺手把自家心跳一起掐掉。
     /// 放本机状态而不是规则里：规则每 30 秒被服务端覆盖，测试开关得活过同步。
     public var vpnCutEnabled: Bool?
     /// 服务器时间 − 本地时间。所有判定都走换算后的时间，避免孩子改系统时钟绕过。

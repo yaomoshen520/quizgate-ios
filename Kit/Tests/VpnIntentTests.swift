@@ -88,7 +88,24 @@ final class VpnIntentTests: XCTestCase {
                                graceMinutes: 2, enabled: enabled, version: 1)
         state.ledger.playedMs = playedMs
         state.ledger.unlockUntilMs = unlockUntil
+        // 本文档大部分用例验的是"断网开着时排期怎么推进"，所以显式拨到开：
+        // 生产形状已经改成"没拨过 = 关"（12-16 拍板：先单独验系统屏蔽），
+        // 留 nil 就等于每用例都自带 armed=false，下面那些 armed 断言会全体变红。
+        state.vpnCutEnabled = true
         return state
+    }
+
+    /// 新装设备的默认形状：没拨过开关 ⇒ 隧道不常驻、也不掐网。
+    func testNeverToggledMeansCutOff() {
+        var state = approvedState(playedMs: 30 * 60_000)
+        state.vpnCutEnabled = nil
+        state.monitoringStartedAtMs = server - 30 * 60_000
+        let decision = GatePolicy.decide(state, nowMs: server)
+        XCTAssertEqual(decision, .shield(.thresholdReached), "判定本身不受这颗开关影响")
+        let built = VpnIntentPlan.build(state: state, decision: decision, seq: 1,
+                                        nowMs: server, localNowMs: local)
+        XCTAssertFalse(built.armed)
+        XCTAssertEqual(built.route(atLocal: local), .pass)
     }
 
     func testShieldDecisionBuildsArmedCutoffIntent() {
