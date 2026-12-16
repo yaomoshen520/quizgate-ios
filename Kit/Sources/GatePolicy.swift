@@ -75,7 +75,9 @@ public enum GatePolicy {
         // 只信扩展那格会把闸门永久锁死；只信主 App 那格又会在家长真的撤销后不落盾——
         // 所以取并集，并且落盾之后由 ShieldWriter 的回读决定"到底落没落"，不靠这里的布尔。
         let appApproved = state.authorization?.isApproved == true
-        let extensionApproved = state.extensionAuthorizationRaw == "approved"
+        // 大小写不敏感：扩展落的是 `String(describing:)`，iOS 16 实测给「Approved」，
+        // 按字面比就是扩展自报的授权永远读不出，判定整条停在 notAuthorized。
+        let extensionApproved = state.extensionAuthorizationRaw?.lowercased() == "approved"
         guard appApproved || extensionApproved else {
             return .cannotEnforce(.notAuthorized)
         }

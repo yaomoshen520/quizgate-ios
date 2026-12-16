@@ -67,7 +67,9 @@ public struct AuthorizationState: Codable, Equatable, Sendable {
         self.checkedAtMs = checkedAtMs
     }
 
-    public var isApproved: Bool { raw == "approved" }
+    /// 大小写不敏感：扩展那边落盘的是 `String(describing:)` 的产物，iOS 16 实测给的是「Approved」，
+    /// 按字面比就等于扩展从来没被点亮过。
+    public var isApproved: Bool { raw.lowercased() == "approved" }
 }
 
 /// 进程间共享的全部状态。这是 App 与 extension 之间唯一的契约，
@@ -209,6 +211,12 @@ public enum StateLoad: Equatable, Sendable {
     case ok(SharedState)
     case absent
     case corrupt(String)
+
+    /// 这一次到底有没有落到盘上。调用方只关心"写没写成"，不关心写成了什么。
+    public var isStored: Bool {
+        if case .ok = self { return true }
+        return false
+    }
 }
 
 public enum StateStore {
@@ -234,7 +242,7 @@ public enum StateStore {
         }
         // extension 与主 App 不同进程，UserDefaults 的内存缓存可能是旧的。
         // 不先 synchronize 就会拿上一轮的规则做判定。
-        CFPreferencesAppSynchronize(kCFPreferencesCurrentApplication)
+        AppGroup.synchronize()
         return load(from: defaults)
     }
 
@@ -253,7 +261,7 @@ public enum StateStore {
     public static func save(_ state: SharedState) -> Bool {
         guard let defaults = AppGroup.defaults else { return false }
         let ok = save(state, to: defaults)
-        if ok { CFPreferencesAppSynchronize(kCFPreferencesCurrentApplication) }
+        if ok { AppGroup.synchronize() }
         return ok
     }
 
@@ -264,6 +272,9 @@ public enum StateStore {
         guard let defaults = AppGroup.defaults else {
             return .corrupt("读不到 App Group，检查 QUIZGATE_APP_GROUP 是否灌进了 Info.plist")
         }
+        // 和 load() 一样先过一遍盘：四个进程各自的 UserDefaults 缓存不同步，
+        // 不刷就可能拿自己那份旧快照（甚至空快照）去改，改完写回去就是覆盖别人的配置。
+        AppGroup.synchronize()
         return mutate(in: defaults, body)
     }
 
@@ -274,7 +285,13 @@ public enum StateStore {
         case .ok(let loaded):
             state = loaded
         case .absent:
-            state = SharedState()
+            // 读到空不等于「这台机没配过」。扩展与主 App 是两个进程，主 App 刚写的规则
+            // 可能还没落到这个进程读得到的地方；以前这里直接新建一份空状态写回去，
+            // 等于用一次扩展回调抹掉家长的规则、选题、设备令牌和 installId ——
+            // 抹完判定就只剩 noSelection，闸门自己变成"看着落锁其实什么都没拦"。
+            // 所以 absent 只回给调用方记 fault，一个字都不写盘。
+            // 首次安装建状态走的是主 App 的 reload()，那条路径本来就是显式的。
+            return .absent
         case .corrupt(let reason):
             // 存坏了就保持现状，绝不在这里重置：重置会把盾牌状态抹掉，等于替孩子开了门。
             return .corrupt(reason)

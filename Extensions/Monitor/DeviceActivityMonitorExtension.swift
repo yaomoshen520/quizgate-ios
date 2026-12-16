@@ -24,8 +24,11 @@ final class DeviceActivityMonitorExtension: DeviceActivityMonitor {
                 do {
                     try await AuthorizationCenter.shared.requestAuthorization(for: member)
                     let raw = String(describing: AuthorizationCenter.shared.authorizationStatus)
-                    StateStore.mutate { $0.extensionAuthorizationRaw = raw }
-                    DiagLog.record("monitor", "扩展进程内申请授权成功 member=\(member) status=" + raw,
+                    let stored = StateStore.mutate { $0.extensionAuthorizationRaw = raw }
+                    // 写不进去只可能是盘上还没状态（主 App 没起过）。这一格不落的后果是主 App
+                    // 一直报"扩展侧=没问过"，所以把写没写也记下来，别让人去查授权。
+                    DiagLog.record("monitor", "扩展进程内申请授权成功 member=\(member) status=" + raw
+                                   + " 落盘=" + (stored.isStored ? "已写" : "没状态可写"),
                                    level: .warn)
                     return
                 } catch {
@@ -109,6 +112,9 @@ final class DeviceActivityMonitorExtension: DeviceActivityMonitor {
         guard case .ok(let state) = result else {
             var why = "非 .ok 分支"
             if case .corrupt(let detail) = result { why = detail }
+            if case .absent = result {
+                why = "App Group 里还没有状态（主 App 没写过或没刷到盘），这次不写盘也不重算"
+            }
             DiagLog.record("monitor",
                            "重算中止，状态读不出来：" + why + "（触发方 " + reason + "）",
                            level: .error, nowMs: Int64(Date().timeIntervalSince1970 * 1000))

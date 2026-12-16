@@ -147,13 +147,35 @@ final class SharedStateTests: XCTestCase {
                        "存坏的字节必须原样留着，绝不能被初始状态覆盖")
     }
 
-    func testMutateOnAbsentCreatesState() {
+    /// 盘上没状态时，mutate 一个字都不许写。
+    /// 这条是被真机逼出来的：以前 absent 会就地新建一份初始状态落回去，
+    /// 于是扩展的一次回调就能把家长的 rule / selectionData / deviceToken / installId 全抹平，
+    /// 之后判定只剩 noSelection —— 表现成"落锁了但什么都没拦"。
+    /// 建初始状态是主 App 启动时 reload() 的活，不是回调的活。
+    func testMutateOnAbsentWritesNothing() {
         let result = StateStore.mutate(in: defaults) { $0.childGrade = 5 }
+
+        guard case .absent = result else {
+            return XCTFail("盘上没状态时必须回 absent，不能回 ok/corrupt")
+        }
+        XCTAssertNil(defaults.data(forKey: SharedState.storageKey),
+                     "absent 状态下绝不能落盘：落下去的就是一份空配置")
+        XCTAssertFalse(result.isStored)
+    }
+
+    func testMutateOnStoredStateStillWritesAndReportsStored() {
+        var seeded = SharedState()
+        seeded.childGrade = 2
+        XCTAssertTrue(StateStore.save(seeded, to: defaults))
+
+        let result = StateStore.mutate(in: defaults) { $0.childGrade = 5 }
+
         guard case .ok(let state) = result else {
-            return XCTFail("首次安装应当建出初始状态")
+            return XCTFail("有状态时 mutate 必须回 ok")
         }
         XCTAssertEqual(state.childGrade, 5)
-        XCTAssertEqual(state.schemaVersion, SharedState.currentSchemaVersion)
+        XCTAssertTrue(result.isStored)
+        XCTAssertEqual(StateStore.load(from: defaults), .ok(state))
     }
 
     func testFaultListIsCapped() {

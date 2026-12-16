@@ -40,7 +40,7 @@ public enum OutboxStore {
 
     public static func load() -> [PendingReport] {
         guard let defaults = AppGroup.defaults else { return [] }
-        CFPreferencesAppSynchronize(kCFPreferencesCurrentApplication)
+        AppGroup.synchronize()
         return load(from: defaults)
     }
 

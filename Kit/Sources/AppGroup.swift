@@ -21,6 +21,15 @@ public enum AppGroup {
         return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: identifier)
     }
 
+    /// 把 App Group 这一格偏好强制过一遍盘（读前写后都要）。
+    /// 参数必须是 suite 名本身：`kCFPreferencesCurrentApplication` 是本进程自己的偏好域，
+    /// 拿它去同步 group 的写入等于什么都没做 —— 于是四个进程各自读到的是自己那份缓存，
+    /// 表现成"扩展说没配过 App"，而家长明明选完了。
+    public static func synchronize() {
+        guard let identifier else { return }
+        CFPreferencesAppSynchronize(identifier as CFString)
+    }
+
     /// 后端地址。和 App Group 一样只在 project.yml 里定义一次。
     public static var apiBase: String? {
         Bundle.main.object(forInfoDictionaryKey: "QUIZGATE_API_BASE") as? String

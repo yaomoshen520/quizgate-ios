@@ -59,6 +59,28 @@ final class GatePolicyTests: XCTestCase {
         XCTAssertEqual(GatePolicy.decide(state, nowMs: now), .cannotEnforce(.notAuthorized))
     }
 
+    /// 177 真机的落盘形状：扩展写的是 `String(describing:)` 的产物，iOS 16 给的是大写「Approved」。
+    /// 按字面比 "approved" 的话，这一格永远读成未授权，判定整条停在 notAuthorized ——
+    /// 现场就是"盾牌不落、VPN intent reason=cannotEnforce.notAuthorized"，而授权页面上明明显示已批准。
+    func testExtensionSideCapitalizedApprovedCountsAsAuthorized() {
+        var state = approvedState(threshold: 30, playedMs: 30 * 60_000)
+        state.authorization = nil
+        state.extensionAuthorizationRaw = "Approved"
+        XCTAssertEqual(GatePolicy.decide(state, nowMs: now), .shield(.thresholdReached))
+        XCTAssertEqual(AuthorizationState(raw: "Approved", checkedAtMs: now).isApproved, true)
+    }
+
+    /// 大小写放宽不能顺手放宽成"什么字符串都算批准"。
+    func testExtensionSideOtherCapitalizationsStillRejected() {
+        var state = approvedState(threshold: 30, playedMs: 30 * 60_000)
+        state.authorization = nil
+        for raw in ["NotApproved", "Denied", "APPROVEDLY", "requestFailed", ""] {
+            state.extensionAuthorizationRaw = raw
+            XCTAssertEqual(GatePolicy.decide(state, nowMs: now), .cannotEnforce(.notAuthorized),
+                           "「\(raw)」不该被当成已授权")
+        }
+    }
+
     func testEmptySelectionIsCannotEnforce() {
         var state = approvedState()
         state.selectionData = Data()

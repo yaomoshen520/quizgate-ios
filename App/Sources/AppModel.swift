@@ -223,6 +223,14 @@ final class AppModel: ObservableObject {
             state = loaded
         case .absent:
             state = SharedState()
+            // 同一格里还躺着没发出去的上报 = 这台机以前跑过，那"读不到状态"就不是首次安装，
+            // 是被写丢了。这一格区别是「闸门为什么不上锁」能不能被远程看见的唯一分界，别省。
+            if !OutboxStore.load().isEmpty {
+                let text = "App Group 里的状态读不出来（同格还有上报队列）：规则和要管的 App 需要重配一次"
+                state.recordFault(text)
+                DiagLog.record("state", text, level: .error)
+                reportGateEvent(kind: .gateInterrupted, detail: text)
+            }
             StateStore.save(state)
         case .corrupt(let reason):
             // 存坏了不重置：重置会抹掉 shieldApplied，等于替孩子开门。
@@ -428,9 +436,10 @@ final class AppModel: ObservableObject {
         state.authorization = AuthorizationState(raw: raw, checkedAtMs: state.nowMs())
         persist()
         let extensionSays = state.extensionAuthorizationRaw ?? "没问过"
+        let extApproved = extensionSays.lowercased() == "approved"
         DiagLog.record("auth", "主App侧核实 status=" + raw + " 扩展侧=" + extensionSays,
-                       level: raw == "approved" && extensionSays != "approved" ? .error : .info)
-        guard raw == "approved", extensionSays != "approved" else { return }
+                       level: raw == "approved" && !extApproved ? .error : .info)
+        guard raw == "approved", !extApproved else { return }
         // 只有分歧才上报：这条本身就是"闸门拦不住"的一个真原因，进告警不算噪音。
         reportGateEvent(kind: .gateInterrupted,
                         detail: "主App侧已批准，扩展侧记的是「\(extensionSays)」——落盾改用两侧并集，不再被这一格单独否决")
