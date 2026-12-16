@@ -1,4 +1,5 @@
 import Foundation
+import Dispatch
 import FamilyControls
 import ManagedSettings
 
@@ -69,6 +70,32 @@ public enum ShieldWriter {
         store.shield.applications = nil
         store.shield.applicationCategories = nil
         store.shield.webDomains = nil
+    }
+
+    /// 一次性形状探针：写「所有 App 都上盾、白名单留空」，读一次，`clearAfterMs` 后自动清。
+    ///
+    /// 为什么单独有这一档：现状落盾写的是 `applications = 56 个令牌`，回读 nil。
+    /// 同一个 nil 里混着两种完全不同的病：①无描述文件的侧载包根本不被允许动 store；
+    /// ②形状/令牌这一档选错了。`.all(except:)` 不需要任何令牌
+    /// （形状抄自生产库 kingstinct/react-native-device-activity 的 updateBlockInternal，
+    /// 那边是编译并跑着的代码），所以它收不收只回答第 ① 问，一次点清。
+    ///
+    /// 探针期间这台机上**所有 App 都会被拦**，所以必须自带倒计时清除，
+    /// 不能指望下一次心跳或用户回 App —— 那段时间孩子面前是全屏灰。
+    /// 返回值只说明"这次写有没有被 store 收下"，不等于孩子面前真出现了盾牌。
+    @discardableResult
+    public static func probeShieldAll(clearAfterMs: Int = 3_000) -> Bool {
+        store.shield.applications = nil
+        store.shield.applicationCategories = .all(except: Set<FamilyActivitySelection.ApplicationToken>())
+        let accepted = store.shield.applicationCategories != nil
+        DiagLog.record("shield", "探针写全部App上盾 回读=" + (accepted ? "非空" : "nil"), level: .warn)
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(clearAfterMs)) {
+            store.shield.applicationCategories = nil
+            store.shield.applications = nil
+            let leftover = store.shield.applicationCategories != nil
+            DiagLog.record("shield", "探针自动解除后回读=" + (leftover ? "还在" : "nil"), level: .warn)
+        }
+        return accepted
     }
 
     /// 幂等写入：只有决策和现状不一致才动 store。

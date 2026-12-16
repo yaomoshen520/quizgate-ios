@@ -122,6 +122,15 @@ struct SetupView: View {
             Text(note)
                 .font(.system(size: Theme.Text.label))
                 .foregroundStyle(model.vpnCutEnabled ? Theme.Palette.inkSoft : Theme.Palette.warn)
+            // 这颗按钮把"侧载签名"和"落盾形状"分开：按下会写一次「所有 App 上盾」，
+            // 3 秒后自动解除。结论直接上报后台，不用连电脑读日志。
+            Button {
+                model.probeShieldSystemAcceptance()
+            } label: {
+                Text("验系统收不收（3 秒自动解除）")
+                    .frame(maxWidth: .infinity, minHeight: Theme.Metric.controlHeight)
+            }
+            .buttonStyle(PrimaryButtonStyle(disabled: false))
         }
         .card()
     }

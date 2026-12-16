@@ -92,6 +92,20 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// 点一下「验系统收不收」：跑一次 `.all(except:)` 探针并把结论上报。
+    ///
+    /// 为什么留这颗按钮：这是唯一能把"侧载签名"和"落盾形状"分开的读数，
+    /// 而这两个结论对应完全不同的下一步（改代码 vs 买开发者账号）。3 秒自动解除。
+    func probeShieldSystemAcceptance() {
+        let accepted = ShieldWriter.probeShieldAll()
+        let text = accepted
+            ? "系统收下了「全部App上盾」这次写 ⇒ 卡的是落盾形状，不是签名"
+            : "系统没收：写了之后回读仍是 nil ⇒ 无描述文件这一层就没让动 store"
+        DiagLog.record("shield", "探针结论 " + text, level: .warn)
+        reportGateEvent(kind: .gateInterrupted, detail: "盾牌探针（3秒自动解除）：" + text)
+        banner = text
+    }
+
     private let monitoring = MonitoringController()
     private let cutoff = VpnCutoff()
     private var heartbeatTask: Task<Void, Never>?
