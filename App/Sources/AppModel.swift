@@ -106,6 +106,29 @@ final class AppModel: ObservableObject {
         banner = text
     }
 
+    /// 落盾形状：开 = 白名单（只放行选中的 App，其余全拦）；关 = 按选中的 App 拦。
+    ///
+    /// 为什么要摊给家长拨：12-16 同机实测侧载只收白名单那一档（`applications = 令牌`
+    /// 写进去回读 nil），而这条又改变了"那份清单"的含义（要拦的 → 允许的），
+    /// 不能由代码替家长改语义。
+    /// 拨完必须绕开幂等闸重写一次：账面还记着"已落盾"时 reconcile 一个字节都不动，
+    /// 换了形状也不会落地。
+    var shieldWhitelist: Bool {
+        get { state.shieldWhitelist == true }
+        set {
+            let on = newValue
+            guard on != (state.shieldWhitelist == true) else { return }
+            state.shieldWhitelist = on
+            state.shieldApplied = false
+            persist()
+            let meaning = on ? "只放行勾选的 App，其余全拦" : "只拦勾选的 App"
+            DiagLog.record("shield", "落盾形状=" + (on ? "白名单" : "令牌") + "（" + meaning + "）", level: .warn)
+            reportGateEvent(kind: .gateInterrupted,
+                            detail: "落盾形状切到" + (on ? "白名单（其余全拦）" : "按勾选 App 拦") + "，已强制重写一次")
+            reconcileShield()
+        }
+    }
+
     private let monitoring = MonitoringController()
     private let cutoff = VpnCutoff()
     private var heartbeatTask: Task<Void, Never>?

@@ -40,6 +40,7 @@ final class SharedStateTests: XCTestCase {
         state.quizRoundTotal = 3
         state.quizCompletedCount = 2
         state.vpnCutEnabled = false
+        state.shieldWhitelist = true
         state.extensionAuthorizationRaw = "notDetermined"
         XCTAssertTrue(StateStore.save(state, to: defaults))
 
@@ -69,12 +70,16 @@ final class SharedStateTests: XCTestCase {
         stripped.removeValue(forKey: "outfitBellyColor")
         stripped.removeValue(forKey: "quizRoundTotal")
         stripped.removeValue(forKey: "quizCompletedCount")
+        stripped.removeValue(forKey: "vpnCutEnabled")
+        stripped.removeValue(forKey: "shieldWhitelist")
         XCTAssertNil(stripped["monitoringActivity"])
         XCTAssertNil(stripped["dailyLimitReachedOnDay"])
         XCTAssertNil(stripped["outfitMainColor"])
         XCTAssertNil(stripped["outfitBellyColor"])
         XCTAssertNil(stripped["quizRoundTotal"])
         XCTAssertNil(stripped["quizCompletedCount"])
+        XCTAssertNil(stripped["vpnCutEnabled"])
+        XCTAssertNil(stripped["shieldWhitelist"])
         XCTAssertNotNil(stripped["schemaVersion"], "反例前提：这仍是当前版本的 payload，不是靠版本不符混过去的")
         XCTAssertNotNil(stripped["installId"], "反例前提：除了这些可选键，payload 本身是完整的")
         defaults.set(try JSONSerialization.data(withJSONObject: stripped),
@@ -89,6 +94,8 @@ final class SharedStateTests: XCTestCase {
         XCTAssertNil(loaded.outfitBellyColor)
         XCTAssertNil(loaded.quizRoundTotal)
         XCTAssertNil(loaded.quizCompletedCount)
+        XCTAssertNil(loaded.vpnCutEnabled, "老 payload 缺这两键要按 nil 解出来，不能判 corrupt")
+        XCTAssertNil(loaded.shieldWhitelist)
         XCTAssertEqual(loaded.deviceToken, "token-old")
         XCTAssertEqual(loaded.ledger.playedMs, 120_000)
 

@@ -66,6 +66,36 @@ public enum ShieldWriter {
         return .applied(wroteApps: appCount, readBackApps: readApps, confirmed: confirmed)
     }
 
+    /// 白名单形状落盾：放行选中的 App，**其余全部上盾**。
+    ///
+    /// 为什么要有第二条形状：12-16 同机对照实测到了决定性的一条——
+    /// `pjnssb/focus-trollstore` 走 `.all(except:)`（不逐个选 App、默认拦全部）
+    /// 在**巨魔侧载**下真的把孩子拦住了，而我们的 `applications = 68 个令牌`
+    /// 写进去回读是 nil。也就是侧载不收"按令牌"那一档，收"分类策略"那一档。
+    /// 挡住我们的先是形状，不是签名 —— 这条推翻了之前"无描述文件所以写不进"的判断。
+    ///
+    /// 读回来只能判"有没有值"，拿不到个数：`.all(except:)` 不是一个集合。
+    /// 白名单为空时**拒绝写**：那等于连我们自己和孩子打电话的 App 一起锁死，
+    /// 闸门坏成砖比不拦更糟。
+    @discardableResult
+    public static func applyWhitelist(selectionData: Data?) -> ApplyResult {
+        guard let selection = SelectionArchive.decode(selectionData) else {
+            DiagLog.record("shield", "白名单落盾跳过：选择解不出", level: .warn)
+            return .noTokens
+        }
+        let allowed = selection.applicationTokens.count
+        guard allowed > 0 else {
+            DiagLog.record("shield", "白名单一个 App 都没选，拒绝全屏蔽（会把闸门自己也锁在门外）", level: .error)
+            return .noTokens
+        }
+        store.shield.applications = nil
+        store.shield.applicationCategories = .all(except: selection.applicationTokens)
+        let accepted = store.shield.applicationCategories != nil
+        let head = "白名单落盾 放行=" + String(allowed) + " 其余全拦 回读=" + (accepted ? "非空" : "nil")
+        DiagLog.record("shield", head, level: .warn)
+        return .applied(wroteApps: allowed, readBackApps: accepted ? allowed : -1, confirmed: accepted)
+    }
+
     public static func clear() {
         store.shield.applications = nil
         store.shield.applicationCategories = nil
@@ -109,7 +139,12 @@ public enum ShieldWriter {
             return false
         }
         if decision.wantsShield {
-            switch apply(selectionData: state.selectionData) {
+            // 两条形状二选一：白名单档在侧载下被系统收（实测），令牌档不收。
+            // 走哪条由家长在设置页拨，不在这里猜设备类型。
+            let outcome = state.shieldWhitelist == true
+                ? applyWhitelist(selectionData: state.selectionData)
+                : apply(selectionData: state.selectionData)
+            switch outcome {
             case .applied(let wrote, let read, let confirmed):
                 state.shieldWroteApps = wrote
                 state.shieldReadbackApps = read

@@ -86,10 +86,15 @@ struct SetupView: View {
 
     private var selectionCard: some View {
         VStack(alignment: .leading, spacing: Theme.Space.s4) {
-            StepTitle(index: 2, text: "选出要管的 App", done: model.state.selectionData != nil)
-            Text("选中的 App 玩满设定时长后会被挡住，孩子答对一道题才能继续。")
+            let whitelist = model.shieldWhitelist
+            let stepTitle = whitelist ? "选出允许的 App（其余全拦）" : "选出要管的 App"
+            let hint = whitelist
+                ? "勾上的 App 随便用，没勾的一律被挡；孩子答对一道题才放行。侧载设备上实测只有这一档系统会收下。"
+                : "选中的 App 玩满设定时长后会被挡住，孩子答对一道题才能继续。"
+            StepTitle(index: 2, text: stepTitle, done: model.state.selectionData != nil)
+            Text(hint)
                 .font(.system(size: Theme.Text.label))
-                .foregroundStyle(Theme.Palette.inkSoft)
+                .foregroundStyle(whitelist ? Theme.Palette.warn : Theme.Palette.inkSoft)
             Button {
                 model.showSelectionPicker = true
             } label: {
@@ -114,6 +119,10 @@ struct SetupView: View {
                 .font(.system(size: Theme.Text.label))
                 .foregroundStyle(Theme.Palette.inkSoft)
             Toggle("到点断网（VPN）", isOn: $model.vpnCutEnabled)
+                .font(.system(size: Theme.Text.label))
+                .tint(Theme.Palette.brand500)
+            // 形状这条必须摆在选 App 那张卡旁边：拨了它，"勾上的 App"含义就反过来。
+            Toggle("白名单模式（只放行勾上的 App，其余全拦）", isOn: $model.shieldWhitelist)
                 .font(.system(size: Theme.Text.label))
                 .tint(Theme.Palette.brand500)
             let note = model.vpnCutEnabled

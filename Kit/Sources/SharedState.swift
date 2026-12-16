@@ -105,6 +105,12 @@ public struct SharedState: Codable, Equatable, Sendable {
     /// 盾牌是没写、写了不收、还是被断网掩盖了；而断网一开还会顺手把自家心跳一起掐掉。
     /// 放本机状态而不是规则里：规则每 30 秒被服务端覆盖，测试开关得活过同步。
     public var vpnCutEnabled: Bool?
+    /// 落盾用哪条形状。nil / false = 按选中的 App 拦（老形状）；true = 白名单：
+    /// 只放行选中的 App，其余全拦。
+    /// 为什么要摊开成家长能拨的一格：12-16 实测侧载只收白名单那一档，
+    /// 而"该用哪条形状"是设备/签名相关的，不能写死在代码里。
+    /// 注意语义会跟着变：开着它时，那份选择清单的含义从"要拦的"变成"允许的"。
+    public var shieldWhitelist: Bool?
     /// 服务器时间 − 本地时间。所有判定都走换算后的时间，避免孩子改系统时钟绕过。
     public var clockOffsetMs: Int64
     public var lastSyncAtMs: Int64?
@@ -160,6 +166,7 @@ public struct SharedState: Codable, Equatable, Sendable {
         self.shieldWroteApps = nil
         self.shieldReadbackApps = nil
         self.vpnCutEnabled = nil
+        self.shieldWhitelist = nil
         self.clockOffsetMs = 0
         self.lastSyncAtMs = nil
         self.processedEventIds = []
