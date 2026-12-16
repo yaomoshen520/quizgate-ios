@@ -33,7 +33,7 @@ public enum ShieldWriter {
 
     /// 这一次落盾的代号是哪来的。applyWhitelist 和状态记录必须走同一个判据，
     /// 各写一份就会漂成"日志说内存、盘上记归档"。
-    public static func tokenSource(_ liveTokens: Set<FamilyActivitySelection.ApplicationToken>?) -> String {
+    public static func tokenSource(_ liveTokens: Set<ApplicationToken>?) -> String {
         (liveTokens?.isEmpty == false) ? "内存" : "归档"
     }
 
@@ -105,14 +105,14 @@ public enum ShieldWriter {
     @discardableResult
     public static func applyWhitelist(
         selectionData: Data?, kind: StoreKind = .standard,
-        liveTokens: Set<FamilyActivitySelection.ApplicationToken>? = nil
+        liveTokens: Set<ApplicationToken>? = nil
     ) -> ApplyResult {
         let store = target(kind)
         // 代号有两个来源：内存里那份刚选出来的（没过盘），和共享格里存过再取回来的。
         // 这两个必须能在读数里分开——12-16 实测"不填代号系统收、填我们存的代号系统不收"，
         // 到底是"我们往返弄坏了"还是"代号本身不算数"，就差这一格。
         let source = tokenSource(liveTokens)
-        let tokens: Set<FamilyActivitySelection.ApplicationToken>
+        let tokens: Set<ApplicationToken>
         if source == "内存", let live = liveTokens {
             tokens = live
         } else {
@@ -162,7 +162,7 @@ public enum ShieldWriter {
     public static func probeShieldAll(clearAfterMs: Int = 3_000, kind: StoreKind = .standard) -> Bool {
         let store = target(kind)
         store.shield.applications = nil
-        // 空集合让 Swift 自己推：上一版写死 Set<FamilyActivitySelection.ApplicationToken>()
+        // 空集合让 Swift 自己推：上一版写死 Set<ApplicationToken>()
         // 在 CI 上编红（exit 65）——`.all(except:)` 收的是随实体变的令牌别名，拼死类型就挂。
         store.shield.applicationCategories = .all(except: [])
         let accepted = store.shield.applicationCategories != nil
@@ -183,7 +183,7 @@ public enum ShieldWriter {
     @discardableResult
     public static func reconcile(
         decision: GateDecision, state: inout SharedState,
-        liveTokens: Set<FamilyActivitySelection.ApplicationToken>? = nil
+        liveTokens: Set<ApplicationToken>? = nil
     ) -> Bool {
         guard GatePolicy.needsShieldWrite(decision: decision, currentlyApplied: state.shieldApplied) else {
             return false

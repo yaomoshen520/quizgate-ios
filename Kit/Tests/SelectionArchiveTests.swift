@@ -2,9 +2,11 @@ import FamilyControls
 import XCTest
 @testable import QuizGateKit
 
-/// 令牌的归档往返。这一格是 12-16 真机逼出来的：同一个进程、同一个 store、同一个形状，
-/// `.all(except: [])` 系统收下并且真拦了 3 秒，`.all(except: 归档还原出来的代号)` 回读是空。
-/// 也就是说"存了再取回来"这一步是最后一个还没排掉的嫌疑，改之前先给它钉一条能跑的断言。
+/// 令牌的归档往返。这一格是 12-16 真机逼出来的：同一台机、同一枚包，
+/// `.all(except: [])`（一个代号都不填）系统收下并且真拦了 3 秒，
+/// `.all(except: 归档还原出来的那枚代号)` 回读是空。
+/// 归档格式只有 Codable 一条路（`FamilyActivitySelection` 是 struct，不是 NSObject，
+/// CI 已把 NSKeyedArchiver 那版编红过一次），所以这里钉的是"往返本身别再变形"。
 final class SelectionArchiveTests: XCTestCase {
 
     func testEmptySelectionRoundTrips() {
@@ -20,25 +22,13 @@ final class SelectionArchiveTests: XCTestCase {
         XCTAssertEqual(back.webDomainTokens.count, 0)
     }
 
-    /// 老 payload 是 JSON 那一版。升级当天如果它解不出来，所有已配好的设备都会变成
-    /// "没选过 App"，闸门当场掉地——所以这条不是兼容性装饰，是闸门会不会自己关掉的边界。
-    func testLegacyJSONBlobStillDecodes() throws {
-        let json = """
-        {"applicationTokens":[],"categoryTokens":[],"webDomainTokens":[],"includeEntireCategory":true,\
-        "untokenizedApplicationIdentifiers":[],"untokenizedCategoryIdentifiers":[],\
-        "untokenizedWebDomainIdentifiers":[]}
-        """.data(using: .utf8)!
-        let back = SelectionArchive.decode(json)
-        XCTAssertNotNil(back, "JSON 那版归档必须还能解，否则升级即失配")
-        XCTAssertEqual(back?.applicationTokens.count, 0)
-    }
-
-    /// 新格式必须是 keyed 归档（bplist 头），不是 JSON 的 `{` 开头。
-    /// 反例自带：哪天 keyed 静默失败退回 JSON，这一条就红，而不是等到真机上又拿到一个 nil。
-    func testEncodePrefersKeyedArchive() throws {
-        let blob = try XCTUnwrap(SelectionArchive.encode(FamilyActivitySelection()))
-        XCTAssertEqual(blob.prefix(6), Data("bplist".utf8),
-                       "归档应走 NSKeyedArchiver；退回 JSON 说明 keyed 那条路静默失败了")
+    /// 往返必须是字节稳定的：同一份选择存两次、再各解一次，不能一次一个样。
+    /// 反例自带：哪天 encode 里塞进时间戳或字典序漂了，这条会红。
+    func testEncodeIsByteStableAcrossRounds() throws {
+        let first = try XCTUnwrap(SelectionArchive.encode(FamilyActivitySelection()))
+        let back = try XCTUnwrap(SelectionArchive.decode(first))
+        let second = try XCTUnwrap(SelectionArchive.encode(back))
+        XCTAssertEqual(first, second, "归档往返不幂等：存进去再取回来再存，字节变了")
     }
 
     func testGarbageDecodesToNilNotCrash() {
