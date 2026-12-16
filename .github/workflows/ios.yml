@@ -264,7 +264,9 @@ jobs:
             build > build-device.log 2>&1
           status=$?
           sed -E 's#^[0-9-]{10}T[0-9:.]+Z[[:space:]]+##; s#^.*quizgate-ios/##' build-device.log > build-device.clean.log
-          grep -E "error:|no such module|Undefined symbol|ld: |fatal" build-device.clean.log | sort -u | head -40
+          # 原始日志匿名读不到（要登录态），报错行必须自己变成 annotation，否则红一轮才知道哪一行。
+          grep -E "error:|no such module|Undefined symbol|ld: |fatal" build-device.clean.log | sort -u \n            | head -40 | tee /tmp/errs.txt | head -8
+          head -8 /tmp/errs.txt | sed -e "s/::/--/g" -e "s/^/::error::device编译 /" || true
           echo "BUILD EXIT=$status"
           exit "$status"
 

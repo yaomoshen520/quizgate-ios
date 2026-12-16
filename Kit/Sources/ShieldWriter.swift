@@ -86,7 +86,9 @@ public enum ShieldWriter {
     @discardableResult
     public static func probeShieldAll(clearAfterMs: Int = 3_000) -> Bool {
         store.shield.applications = nil
-        store.shield.applicationCategories = .all(except: Set<FamilyActivitySelection.ApplicationToken>())
+        // 空集合让 Swift 自己推：上一版写死 Set<FamilyActivitySelection.ApplicationToken>()
+        // 在 CI 上编红（exit 65）——`.all(except:)` 收的是随实体变的令牌别名，拼死类型就挂。
+        store.shield.applicationCategories = .all(except: [])
         let accepted = store.shield.applicationCategories != nil
         DiagLog.record("shield", "探针写全部App上盾 回读=" + (accepted ? "非空" : "nil"), level: .warn)
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(clearAfterMs)) {
