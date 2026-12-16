@@ -222,7 +222,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        slot: [1, 2, 3]
+        slot: [1, 2, 3, 4, 5]
     name: package ipa (slot ${{ matrix.slot }})
     runs-on: macos-15
     timeout-minutes: 40
@@ -485,26 +485,18 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: QuizGate-ipa-slot-1
-          path: out1
-        continue-on-error: true
-      - uses: actions/download-artifact@v4
-        with:
-          name: QuizGate-ipa-slot-2
-          path: out2
-        continue-on-error: true
-      - uses: actions/download-artifact@v4
-        with:
-          name: QuizGate-ipa-slot-3
-          path: out3
+          # 按前缀收，加票数时不用再来改这里。merge-multiple=false ⇒ 每枚 artifact 一个同名子目录。
+          pattern: QuizGate-ipa-slot-*
+          merge-multiple: false
+          path: artifacts
         continue-on-error: true
 
       - name: Pick one built ipa
         run: |
           set -e
           found=""
-          for d in out1 out2 out3; do
-            if [ -f "$d/QuizGate.ipa" ]; then found="$d/QuizGate.ipa"; break; fi
+          for f in artifacts/*/QuizGate.ipa; do
+            if [ -f "$f" ]; then found="$f"; break; fi
           done
           [ -n "$found" ] || { echo "三腿没有一枚产出 ipa（大概率全在排队时被砍），本轮不发布" >&2; exit 1; }
           # 拿到的必须是真 ipa：只数 Payload 里的 appex，别用文件大小猜。
