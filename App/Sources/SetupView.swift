@@ -132,7 +132,8 @@ struct SetupView: View {
                 .font(.system(size: Theme.Text.label))
                 .tint(Theme.Palette.brand500)
             let shieldRead = model.state.shieldStoreKind ?? "还没写过"
-            Text("上次落盾：store=\(shieldRead) 写了\(model.state.shieldWroteApps.map(String.init) ?? "?") 回读\(model.state.shieldReadbackApps.map(String.init) ?? "?")；拨上这颗会先清掉两格再重写一次")
+            let shieldSrc = model.state.shieldTokenSource ?? "?"
+            Text("上次落盾：store=\(shieldRead) 代号=\(shieldSrc) 写了\(model.state.shieldWroteApps.map(String.init) ?? "?") 回读\(model.state.shieldReadbackApps.map(String.init) ?? "?")；拨上这颗会先清掉两格再重写一次")
                 .font(.system(size: Theme.Text.label))
                 .foregroundStyle(model.state.shieldApplied ? Theme.Palette.ok : Theme.Palette.warn)
             let note = model.vpnCutEnabled

@@ -31,6 +31,12 @@ public enum ShieldWriter {
         kind == .named ? namedStore : store
     }
 
+    /// 这一次落盾的代号是哪来的。applyWhitelist 和状态记录必须走同一个判据，
+    /// 各写一份就会漂成"日志说内存、盘上记归档"。
+    public static func tokenSource(_ liveTokens: Set<FamilyActivitySelection.ApplicationToken>?) -> String {
+        (liveTokens?.isEmpty == false) ? "内存" : "归档"
+    }
+
     public enum ApplyResult: Equatable {
         /// 写了。带上「写入几个 / 系统回读几个 / 回读是否对得上」——
         /// 最后这一个布尔是这台机器上唯一能证明 daemon 认了这次写的读数。
@@ -97,22 +103,35 @@ public enum ShieldWriter {
     /// 白名单为空时**拒绝写**：那等于连我们自己和孩子打电话的 App 一起锁死，
     /// 闸门坏成砖比不拦更糟。
     @discardableResult
-    public static func applyWhitelist(selectionData: Data?, kind: StoreKind = .standard) -> ApplyResult {
+    public static func applyWhitelist(
+        selectionData: Data?, kind: StoreKind = .standard,
+        liveTokens: Set<FamilyActivitySelection.ApplicationToken>? = nil
+    ) -> ApplyResult {
         let store = target(kind)
-        guard let selection = SelectionArchive.decode(selectionData) else {
-            DiagLog.record("shield", "白名单落盾跳过：选择解不出", level: .warn)
-            return .noTokens
+        // 代号有两个来源：内存里那份刚选出来的（没过盘），和共享格里存过再取回来的。
+        // 这两个必须能在读数里分开——12-16 实测"不填代号系统收、填我们存的代号系统不收"，
+        // 到底是"我们往返弄坏了"还是"代号本身不算数"，就差这一格。
+        let source = tokenSource(liveTokens)
+        let tokens: Set<FamilyActivitySelection.ApplicationToken>
+        if source == "内存", let live = liveTokens {
+            tokens = live
+        } else {
+            guard let selection = SelectionArchive.decode(selectionData) else {
+                DiagLog.record("shield", "白名单落盾跳过：选择解不出", level: .warn)
+                return .noTokens
+            }
+            tokens = selection.applicationTokens
         }
-        let allowed = selection.applicationTokens.count
+        let allowed = tokens.count
         guard allowed > 0 else {
             DiagLog.record("shield", "白名单一个 App 都没选，拒绝全屏蔽（会把闸门自己也锁在门外）", level: .error)
             return .noTokens
         }
         store.shield.applications = nil
-        store.shield.applicationCategories = .all(except: selection.applicationTokens)
+        store.shield.applicationCategories = .all(except: tokens)
         let accepted = store.shield.applicationCategories != nil
-        let head = "白名单落盾 store=" + kind.label + " 放行=" + String(allowed)
-            + " 其余全拦 回读=" + (accepted ? "非空" : "nil")
+        let head = "白名单落盾 store=" + kind.label + " 代号=" + source
+            + " 放行=" + String(allowed) + " 其余全拦 回读=" + (accepted ? "非空" : "nil")
         DiagLog.record("shield", head, level: .warn)
         return .applied(wroteApps: allowed, readBackApps: accepted ? allowed : -1, confirmed: accepted)
     }
@@ -162,17 +181,21 @@ public enum ShieldWriter {
     /// 每个回调都重算全量再走这里，所以丢一次更新也能被下一次纠正。
     /// - Returns: 是否真的写了。调用方据此决定要不要更新 state.shieldApplied。
     @discardableResult
-    public static func reconcile(decision: GateDecision, state: inout SharedState) -> Bool {
+    public static func reconcile(
+        decision: GateDecision, state: inout SharedState,
+        liveTokens: Set<FamilyActivitySelection.ApplicationToken>? = nil
+    ) -> Bool {
         guard GatePolicy.needsShieldWrite(decision: decision, currentlyApplied: state.shieldApplied) else {
             return false
         }
         let kind: StoreKind = state.shieldNamedStore == true ? .named : .standard
         state.shieldStoreKind = kind.label
+        state.shieldTokenSource = tokenSource(liveTokens)
         if decision.wantsShield {
             // 两条形状二选一：白名单档在侧载下被系统收（实测），令牌档不收。
             // 走哪条由家长在设置页拨，不在这里猜设备类型。
             let outcome = state.shieldWhitelist == true
-                ? applyWhitelist(selectionData: state.selectionData, kind: kind)
+                ? applyWhitelist(selectionData: state.selectionData, kind: kind, liveTokens: liveTokens)
                 : apply(selectionData: state.selectionData, kind: kind)
             switch outcome {
             case .applied(let wrote, let read, let confirmed):

@@ -985,9 +985,12 @@ final class AppModel: ObservableObject {
         var mutated = state
         // 返回值才是事实：reconcile 内部会先问 needsShieldWrite，一致时一个字节都不动。
         // 拿 wantsShield 去报事件会把「本来就已经拦着」也报成一次新的落盾。
-        if ShieldWriter.reconcile(decision: current, state: &mutated) {
+        // 主 App 这一路优先用内存里那份活的 selection：picker 刚产出的令牌最接近系统给的原物。
+        // 扩展没有这份对象，只能走归档，两边读数在日志里分开，才知道差在哪一步。
+        if ShieldWriter.reconcile(decision: current, state: &mutated,
+                                  liveTokens: selection.applicationTokens) {
             state = mutated
-            let readback = "写入\(state.shieldWroteApps.map(String.init) ?? "?")/回读\(state.shieldReadbackApps.map(String.init) ?? "?")"
+            let readback = "写入\(state.shieldWroteApps.map(String.init) ?? "?")/回读\(state.shieldReadbackApps.map(String.init) ?? "?")/代号\(state.shieldTokenSource ?? "?")"
             if !current.wantsShield {
                 reportGateEvent(kind: .shieldCleared, detail: "\(current.shieldEvidence)（主 App 重算）")
             } else if state.shieldApplied {
@@ -1060,7 +1063,8 @@ final class AppModel: ObservableObject {
         // 如果它偷偷用另一条形状，读到的 nil 就说不清是谁的锅。
         let kind: ShieldWriter.StoreKind = state.shieldNamedStore == true ? .named : .standard
         let outcome = state.shieldWhitelist == true
-            ? ShieldWriter.applyWhitelist(selectionData: state.selectionData, kind: kind)
+            ? ShieldWriter.applyWhitelist(selectionData: state.selectionData, kind: kind,
+                                          liveTokens: selection.applicationTokens)
             : ShieldWriter.apply(selectionData: state.selectionData, kind: kind)
         if case .applied(let wrote, let read, let ok) = outcome {
             confirmed = ok

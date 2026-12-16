@@ -43,6 +43,7 @@ final class SharedStateTests: XCTestCase {
         state.shieldWhitelist = true
         state.shieldNamedStore = true
         state.shieldStoreKind = "具名"
+        state.shieldTokenSource = "内存"
         state.extensionAuthorizationRaw = "notDetermined"
         XCTAssertTrue(StateStore.save(state, to: defaults))
 
@@ -76,6 +77,7 @@ final class SharedStateTests: XCTestCase {
         stripped.removeValue(forKey: "shieldWhitelist")
         stripped.removeValue(forKey: "shieldNamedStore")
         stripped.removeValue(forKey: "shieldStoreKind")
+        stripped.removeValue(forKey: "shieldTokenSource")
         XCTAssertNil(stripped["monitoringActivity"])
         XCTAssertNil(stripped["dailyLimitReachedOnDay"])
         XCTAssertNil(stripped["outfitMainColor"])
@@ -102,6 +104,7 @@ final class SharedStateTests: XCTestCase {
         XCTAssertNil(loaded.shieldWhitelist)
         XCTAssertNil(loaded.shieldNamedStore, "老 payload 必须落回默认格，不能因为缺键就换格写")
         XCTAssertNil(loaded.shieldStoreKind)
+        XCTAssertNil(loaded.shieldTokenSource)
         XCTAssertEqual(loaded.deviceToken, "token-old")
         XCTAssertEqual(loaded.ledger.playedMs, 120_000)
 

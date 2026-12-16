@@ -121,6 +121,10 @@ public struct SharedState: Codable, Equatable, Sendable {
     /// 最近一次落盾实际用的那一格（"默认"/"具名"）。写进状态才上报得出去，
     /// 否则家长那边只看得见"回读 nil"，不知道是哪一格 nil。
     public var shieldStoreKind: String?
+    /// 最近一次落盾用的代号是哪来的："内存"（picker 刚给的）还是"归档"（共享格存过再取回）。
+    /// 12-16 真机把墙缩小到这一格：不填代号系统收、填我们存的代号不收。
+    /// 不把来源落进状态，后台那条「写入1/回读-1」就说不清是哪一种被拒了。
+    public var shieldTokenSource: String?
     /// 服务器时间 − 本地时间。所有判定都走换算后的时间，避免孩子改系统时钟绕过。
     public var clockOffsetMs: Int64
     public var lastSyncAtMs: Int64?
@@ -179,6 +183,7 @@ public struct SharedState: Codable, Equatable, Sendable {
         self.shieldWhitelist = nil
         self.shieldNamedStore = nil
         self.shieldStoreKind = nil
+        self.shieldTokenSource = nil
         self.clockOffsetMs = 0
         self.lastSyncAtMs = nil
         self.processedEventIds = []
