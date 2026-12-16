@@ -97,11 +97,12 @@ final class AppModel: ObservableObject {
     /// 为什么留这颗按钮：这是唯一能把"侧载签名"和"落盾形状"分开的读数，
     /// 而这两个结论对应完全不同的下一步（改代码 vs 买开发者账号）。3 秒自动解除。
     func probeShieldSystemAcceptance() {
-        let accepted = ShieldWriter.probeShieldAll()
+        let kind: ShieldWriter.StoreKind = state.shieldNamedStore == true ? .named : .standard
+        let accepted = ShieldWriter.probeShieldAll(kind: kind)
         let text = accepted
             ? "系统收下了「全部App上盾」这次写 ⇒ 卡的是落盾形状，不是签名"
             : "系统没收：写了之后回读仍是 nil ⇒ 无描述文件这一层就没让动 store"
-        DiagLog.record("shield", "探针结论 " + text, level: .warn)
+        DiagLog.record("shield", "探针结论 store=" + kind.label + " " + text, level: .warn)
         reportGateEvent(kind: .gateInterrupted, detail: "盾牌探针（3秒自动解除）：" + text)
         banner = text
     }
@@ -125,6 +126,26 @@ final class AppModel: ObservableObject {
             DiagLog.record("shield", "落盾形状=" + (on ? "白名单" : "令牌") + "（" + meaning + "）", level: .warn)
             reportGateEvent(kind: .gateInterrupted,
                             detail: "落盾形状切到" + (on ? "白名单（其余全拦）" : "按勾选 App 拦") + "，已强制重写一次")
+            reconcileShield()
+        }
+    }
+
+    /// 落盾写默认格还是具名格。测试期的一档差分开关，理由见 `SharedState.shieldNamedStore`。
+    var shieldNamedStore: Bool {
+        get { state.shieldNamedStore == true }
+        set {
+            let on = newValue
+            guard on != (state.shieldNamedStore == true) else { return }
+            state.shieldNamedStore = on
+            // 换的是「往哪一格写」，不是「写什么」。旧那一格里可能正挂着盾：
+            // 先两格一起清掉再按新档重写，否则旧格继续拦人，账面却已经在报新档的读数。
+            ShieldWriter.clear()
+            state.shieldApplied = false
+            persist()
+            DiagLog.record("shield", "落盾 store 档=" + (on ? "具名" : "默认") + "，两格已各清一次并重写",
+                           level: .warn)
+            reportGateEvent(kind: .gateInterrupted,
+                            detail: "落盾改用" + (on ? "具名" : "默认") + " store，已强制重写一次")
             reconcileShield()
         }
     }
@@ -1035,7 +1056,13 @@ final class AppModel: ObservableObject {
     /// state.shieldApplied 已为 true 时 reconcile 一个字节都不写，取不到写后回读的现场。
     func debugForceShield() {
         var confirmed = false
-        if case .applied(let wrote, let read, let ok) = ShieldWriter.apply(selectionData: state.selectionData) {
+        // 走和闸门同一条形状/档位选择：这颗按钮要回答的是「主 App 亲手写一次，系统收不收」，
+        // 如果它偷偷用另一条形状，读到的 nil 就说不清是谁的锅。
+        let kind: ShieldWriter.StoreKind = state.shieldNamedStore == true ? .named : .standard
+        let outcome = state.shieldWhitelist == true
+            ? ShieldWriter.applyWhitelist(selectionData: state.selectionData, kind: kind)
+            : ShieldWriter.apply(selectionData: state.selectionData, kind: kind)
+        if case .applied(let wrote, let read, let ok) = outcome {
             confirmed = ok
             state.shieldWroteApps = wrote
             state.shieldReadbackApps = read

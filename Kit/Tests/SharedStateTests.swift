@@ -41,6 +41,8 @@ final class SharedStateTests: XCTestCase {
         state.quizCompletedCount = 2
         state.vpnCutEnabled = false
         state.shieldWhitelist = true
+        state.shieldNamedStore = true
+        state.shieldStoreKind = "具名"
         state.extensionAuthorizationRaw = "notDetermined"
         XCTAssertTrue(StateStore.save(state, to: defaults))
 
@@ -72,6 +74,8 @@ final class SharedStateTests: XCTestCase {
         stripped.removeValue(forKey: "quizCompletedCount")
         stripped.removeValue(forKey: "vpnCutEnabled")
         stripped.removeValue(forKey: "shieldWhitelist")
+        stripped.removeValue(forKey: "shieldNamedStore")
+        stripped.removeValue(forKey: "shieldStoreKind")
         XCTAssertNil(stripped["monitoringActivity"])
         XCTAssertNil(stripped["dailyLimitReachedOnDay"])
         XCTAssertNil(stripped["outfitMainColor"])
@@ -96,6 +100,8 @@ final class SharedStateTests: XCTestCase {
         XCTAssertNil(loaded.quizCompletedCount)
         XCTAssertNil(loaded.vpnCutEnabled, "老 payload 缺这两键要按 nil 解出来，不能判 corrupt")
         XCTAssertNil(loaded.shieldWhitelist)
+        XCTAssertNil(loaded.shieldNamedStore, "老 payload 必须落回默认格，不能因为缺键就换格写")
+        XCTAssertNil(loaded.shieldStoreKind)
         XCTAssertEqual(loaded.deviceToken, "token-old")
         XCTAssertEqual(loaded.ledger.playedMs, 120_000)
 

@@ -113,6 +113,14 @@ public struct SharedState: Codable, Equatable, Sendable {
     /// 而"该用哪条形状"是设备/签名相关的，不能写死在代码里。
     /// 注意语义会跟着变：开着它时，那份选择清单的含义从"要拦的"变成"允许的"。
     public var shieldWhitelist: Bool?
+    /// 落盾写哪一格 store。nil / false = 系统默认那格；true = 我们自建的具名格。
+    /// 为什么要摊开成可拨的一档：12-16 同机实测，白名单形状在默认格里回读依然是 nil，
+    /// 而唯一在巨魔上真锁住的同类用的正是具名 store。默认↔具名的作用域差别苹果没写清，
+    /// 只能在这台机上当场差分，不能靠猜。
+    public var shieldNamedStore: Bool?
+    /// 最近一次落盾实际用的那一格（"默认"/"具名"）。写进状态才上报得出去，
+    /// 否则家长那边只看得见"回读 nil"，不知道是哪一格 nil。
+    public var shieldStoreKind: String?
     /// 服务器时间 − 本地时间。所有判定都走换算后的时间，避免孩子改系统时钟绕过。
     public var clockOffsetMs: Int64
     public var lastSyncAtMs: Int64?
@@ -169,6 +177,8 @@ public struct SharedState: Codable, Equatable, Sendable {
         self.shieldReadbackApps = nil
         self.vpnCutEnabled = nil
         self.shieldWhitelist = nil
+        self.shieldNamedStore = nil
+        self.shieldStoreKind = nil
         self.clockOffsetMs = 0
         self.lastSyncAtMs = nil
         self.processedEventIds = []

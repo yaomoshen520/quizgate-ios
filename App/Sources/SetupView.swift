@@ -125,6 +125,16 @@ struct SetupView: View {
             Toggle("白名单模式（只放行勾上的 App，其余全拦）", isOn: $model.shieldWhitelist)
                 .font(.system(size: Theme.Text.label))
                 .tint(Theme.Palette.brand500)
+            // 默认格 / 具名格这一档是给"写了但系统不认"留的差分开关：
+            // 12-16 同机实测默认格回读 nil，而巨魔上真锁住的那个同类用的就是具名格。
+            // 两格之间怎么被系统作用域划分，苹果没写，只能拨一下看读数。
+            Toggle("具名 store（换一格写，同类实测用的这档）", isOn: $model.shieldNamedStore)
+                .font(.system(size: Theme.Text.label))
+                .tint(Theme.Palette.brand500)
+            let shieldRead = model.state.shieldStoreKind ?? "还没写过"
+            Text("上次落盾：store=\(shieldRead) 写了\(model.state.shieldWroteApps.map(String.init) ?? "?") 回读\(model.state.shieldReadbackApps.map(String.init) ?? "?")；拨上这颗会先清掉两格再重写一次")
+                .font(.system(size: Theme.Text.label))
+                .foregroundStyle(model.state.shieldApplied ? Theme.Palette.ok : Theme.Palette.warn)
             let note = model.vpnCutEnabled
                 ? "断网开着：到点会断网，也会落盾。"
                 : "断网已关掉：到点不再断网，只验系统屏蔽这一条腿。"

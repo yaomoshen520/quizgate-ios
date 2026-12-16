@@ -9,9 +9,27 @@ import ManagedSettings
 /// 默认 store 就能解。所以不需要跨进程传屏蔽状态，只需要跨进程传「该不该屏蔽」的决策。
 public enum ShieldWriter {
 
-    /// 默认 store。刻意不用具名 store：具名 store 的作用域语义没有实证，
-    /// 默认 store 被社区两个独立项目验证过跨进程一致。
+    /// 往哪一格 store 写。默认档是苹果给的那一格；具名档是自建的一格。
+    ///
+    /// 为什么要有这一档：12-16 唯一实测在巨魔侧载下真锁住的同类
+    /// （`pjnssb/focus-trollstore` 的 `FocusStore`）用的就是
+    /// `ManagedSettingsStore(named:)`，而我们这枚默认档在扩展和主 App 里写都回读 nil。
+    /// 具名与默认在系统那边是不是同一个作用域，Apple 没写清 —— 所以不猜，做成可拨的档当场差分。
+    public enum StoreKind: Equatable, Sendable {
+        case standard, named
+
+        /// 落日志用的一行标签。读数不归到这一格就分不清是哪一档收的。
+        public var label: String { self == .named ? "具名" : "默认" }
+    }
+
+    /// 默认 store。
     private static let store = ManagedSettingsStore()
+    /// 具名 store：进程无关，两边同名即同一格（ScreenBreak 实证过 store 无进程亲和性）。
+    private static let namedStore = ManagedSettingsStore(named: .init("QuizGate"))
+
+    private static func target(_ kind: StoreKind) -> ManagedSettingsStore {
+        kind == .named ? namedStore : store
+    }
 
     public enum ApplyResult: Equatable {
         /// 写了。带上「写入几个 / 系统回读几个 / 回读是否对得上」——
@@ -23,7 +41,8 @@ public enum ShieldWriter {
     }
 
     @discardableResult
-    public static func apply(selectionData: Data?) -> ApplyResult {
+    public static func apply(selectionData: Data?, kind: StoreKind = .standard) -> ApplyResult {
+        let store = target(kind)
         guard let selection = SelectionArchive.decode(selectionData),
               !SelectionArchive.isEmpty(selection) else {
             DiagLog.record("shield", "落盾跳过：选择解不出或为空", level: .warn)
@@ -78,7 +97,8 @@ public enum ShieldWriter {
     /// 白名单为空时**拒绝写**：那等于连我们自己和孩子打电话的 App 一起锁死，
     /// 闸门坏成砖比不拦更糟。
     @discardableResult
-    public static func applyWhitelist(selectionData: Data?) -> ApplyResult {
+    public static func applyWhitelist(selectionData: Data?, kind: StoreKind = .standard) -> ApplyResult {
+        let store = target(kind)
         guard let selection = SelectionArchive.decode(selectionData) else {
             DiagLog.record("shield", "白名单落盾跳过：选择解不出", level: .warn)
             return .noTokens
@@ -91,15 +111,21 @@ public enum ShieldWriter {
         store.shield.applications = nil
         store.shield.applicationCategories = .all(except: selection.applicationTokens)
         let accepted = store.shield.applicationCategories != nil
-        let head = "白名单落盾 放行=" + String(allowed) + " 其余全拦 回读=" + (accepted ? "非空" : "nil")
+        let head = "白名单落盾 store=" + kind.label + " 放行=" + String(allowed)
+            + " 其余全拦 回读=" + (accepted ? "非空" : "nil")
         DiagLog.record("shield", head, level: .warn)
         return .applied(wroteApps: allowed, readBackApps: accepted ? allowed : -1, confirmed: accepted)
     }
 
+    /// 解盾。**两格都清**，不看当前档：家长把默认↔具名来回拨的时候，如果只清当前那一格，
+    /// 另一格里残留的盾会继续拦着孩子，而账面写着"已解盾"—— 那是比拦不住更糟的读数。
+    /// 清一格没写过的 store 没有任何副作用，所以这里宁可多清。
     public static func clear() {
-        store.shield.applications = nil
-        store.shield.applicationCategories = nil
-        store.shield.webDomains = nil
+        for store in [store, namedStore] {
+            store.shield.applications = nil
+            store.shield.applicationCategories = nil
+            store.shield.webDomains = nil
+        }
     }
 
     /// 一次性形状探针：写「所有 App 都上盾、白名单留空」，读一次，`clearAfterMs` 后自动清。
@@ -114,13 +140,15 @@ public enum ShieldWriter {
     /// 不能指望下一次心跳或用户回 App —— 那段时间孩子面前是全屏灰。
     /// 返回值只说明"这次写有没有被 store 收下"，不等于孩子面前真出现了盾牌。
     @discardableResult
-    public static func probeShieldAll(clearAfterMs: Int = 3_000) -> Bool {
+    public static func probeShieldAll(clearAfterMs: Int = 3_000, kind: StoreKind = .standard) -> Bool {
+        let store = target(kind)
         store.shield.applications = nil
         // 空集合让 Swift 自己推：上一版写死 Set<FamilyActivitySelection.ApplicationToken>()
         // 在 CI 上编红（exit 65）——`.all(except:)` 收的是随实体变的令牌别名，拼死类型就挂。
         store.shield.applicationCategories = .all(except: [])
         let accepted = store.shield.applicationCategories != nil
-        DiagLog.record("shield", "探针写全部App上盾 回读=" + (accepted ? "非空" : "nil"), level: .warn)
+        DiagLog.record("shield", "探针写全部App上盾 store=" + kind.label
+                                   + " 回读=" + (accepted ? "非空" : "nil"), level: .warn)
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(clearAfterMs)) {
             store.shield.applicationCategories = nil
             store.shield.applications = nil
@@ -138,12 +166,14 @@ public enum ShieldWriter {
         guard GatePolicy.needsShieldWrite(decision: decision, currentlyApplied: state.shieldApplied) else {
             return false
         }
+        let kind: StoreKind = state.shieldNamedStore == true ? .named : .standard
+        state.shieldStoreKind = kind.label
         if decision.wantsShield {
             // 两条形状二选一：白名单档在侧载下被系统收（实测），令牌档不收。
             // 走哪条由家长在设置页拨，不在这里猜设备类型。
             let outcome = state.shieldWhitelist == true
-                ? applyWhitelist(selectionData: state.selectionData)
-                : apply(selectionData: state.selectionData)
+                ? applyWhitelist(selectionData: state.selectionData, kind: kind)
+                : apply(selectionData: state.selectionData, kind: kind)
             switch outcome {
             case .applied(let wrote, let read, let confirmed):
                 state.shieldWroteApps = wrote
