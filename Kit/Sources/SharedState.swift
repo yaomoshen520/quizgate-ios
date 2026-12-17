@@ -170,6 +170,11 @@ public struct SharedState: Codable, Equatable, Sendable {
     /// 两者必须成对读写：只存数字不存日期，跨天就会把昨天的账加到今天头上。
     public var correctToday: Int?
     public var correctTodayDay: String?
+    /// 今天被盾牌挡下过几次，和 `correctToday` 同一套按日归零的规则。
+    /// 竞品那行「bilibili 今天已阻止：7 次」就是这个数——它比"不许玩"更管用，
+    /// 因为它把孩子每一次抵抗都记成了成绩。
+    public var blockedToday: Int?
+    public var blockedTodayDay: String?
 
     public init(installId: String = UUID().uuidString) {
         self.schemaVersion = Self.currentSchemaVersion
@@ -203,6 +208,8 @@ public struct SharedState: Codable, Equatable, Sendable {
         self.quizCompletedCount = nil
         self.correctToday = nil
         self.correctTodayDay = nil
+        self.blockedToday = nil
+        self.blockedTodayDay = nil
     }
 
     public func nowMs() -> Int64 {
@@ -213,12 +220,22 @@ public struct SharedState: Codable, Equatable, Sendable {
     /// 第二天拦截页那句「今天已答对 12 题」其实是昨天的账，孩子看到的是假成就。
     /// 日界取**设备本地零点**：屏幕使用时间也按本地日重置，两套口径不一致家长会对不上账。
     public mutating func addCorrectToday(nowMs: Int64) {
-        let key = Self.dayKey(nowMs: nowMs)
-        if correctTodayDay != key {
-            correctTodayDay = key
-            correctToday = 0
+        Self.bumpToday(&correctToday, &correctTodayDay, nowMs: nowMs)
+    }
+
+    /// 记一笔「今天又被挡了一次」。和答对数同一套归零规则，共用一处实现，
+    /// 免得两格各写一遍日界、将来只改对一边。
+    public mutating func addBlockedToday(nowMs: Int64) {
+        Self.bumpToday(&blockedToday, &blockedTodayDay, nowMs: nowMs)
+    }
+
+    private static func bumpToday(_ count: inout Int?, _ day: inout String?, nowMs: Int64) {
+        let key = dayKey(nowMs: nowMs)
+        if day != key {
+            day = key
+            count = 0
         }
-        correctToday = (correctToday ?? 0) + 1
+        count = (count ?? 0) + 1
     }
 
     /// 手拼日期键，不用 `DateFormatter`：它吃 locale，某些环境下会吐出非 ASCII 数字，

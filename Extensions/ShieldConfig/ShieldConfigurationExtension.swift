@@ -41,6 +41,9 @@ final class ShieldConfigurationExtension: ShieldConfigurationDataSource {
         let drawn = StateStore.mutate { state in
             state.shieldDrawCount = (state.shieldDrawCount ?? 0) + 1
             state.shieldDrawnAtMs = Int64(Date().timeIntervalSince1970 * 1000)
+            // 今天被挡几次要单独一格：`shieldDrawCount` 是装机以来累计的，
+            // 直接拿去显示"今天已挡住 N 次"会把上个月的账算进今天。
+            state.addBlockedToday(nowMs: state.nowMs())
             DiagLog.record("shield",
                            "系统调用盾牌模板 累计第" + String(state.shieldDrawCount ?? 1)
                                + "次 走的是" + tag + "这一格",
@@ -60,26 +63,32 @@ final class ShieldConfigurationExtension: ShieldConfigurationDataSource {
         let total = state?.quizRoundTotal ?? state?.rule?.quizQuestionCount ?? 1
         let completed = state?.quizCompletedCount ?? 0
         let remaining = max(1, total - completed)
-        let icon = UIImage(systemName: "hourglass")?
+        // 每次画盾换一句鼓励 + 换一个表情，种子是刚加过的 shieldDrawCount：
+        // 它每画一次加一，所以取模之后天然不会连续重样，也不用另存"上一条是哪条"。
+        let voice = ShieldCopy.voice(drawCount: state?.shieldDrawCount ?? 1)
+        // 系统模板只吃 UIImage，表情符号得先画成图。画不出来（字体被裁、上下文拿不到）
+        // 就退回原来那枚沙漏——**不许因为装饰失败而让盾牌没图标**。
+        let icon = Self.emojiIcon(voice.emoji) ?? UIImage(systemName: "hourglass")?
             .withConfiguration(UIImage.SymbolConfiguration(pointSize: 92, weight: .regular))
             .withTintColor(.white, renderingMode: .alwaysOriginal)
-        // 副标题在系统模板里只给一两行，超了会被截掉尾巴，所以整句按"先鼓励、再说为什么被挡、
-        // 最后给出口"排，并且两种长度都控制在能一眼读完的范围。
-        // 今天一题都没答对时不硬编"已答对 0 题"——那句只会让孩子觉得被数落。
-        let doneToday = state?.correctToday ?? 0
-        let subtitleText = doneToday > 0
-            ? "今天已答对 \(doneToday) 题，继续加油！这个 App 时长用完了，再答对 \(remaining) 道就能接着玩。"
-            : "这个 App 今天的时长用完了。关闭它，打开学习闸门答对 \(remaining) 道题，就能继续玩。"
+        // 副标题在系统模板里只给一两行，超了会被截掉尾巴，所以按
+        // 「状态词 → 今天挣到的账 → 出口」排，且一题都没答对时不写"已答对 0 题"——
+        // 那句是数落，不是鼓励。
+        let blocked = state?.blockedToday ?? 0
+        let done = state?.correctToday ?? 0
+        var parts = ["锁定中"]
+        if blocked > 0 { parts.append("今天已挡住 \(blocked) 次 👍") }
+        if done > 0 { parts.append("已答对 \(done) 题") }
+        parts.append("再答对 \(remaining) 道就能接着玩")
         return ShieldConfiguration(
             backgroundBlurStyle: nil,
             backgroundColor: UIColor(red: 0x2B / 255.0, green: 0x48 / 255.0, blue: 0xA8 / 255.0, alpha: 1),
             icon: icon,
-            // 措辞按契约 §8 那一族：状态词只有 限制中 / 锁定中 / 答题中 / 冷却中 四个，
-            // 这一屏是"已经被挡住了"，所以是 锁定中。副标题必须同时回答
-            // "为什么被挡"和"怎么解开"，孩子才不会把它当成一次普通的打不开。
-            title: ShieldConfiguration.Label(text: "锁定中", color: .white),
+            // 状态词族见契约 §8：限制中 / 锁定中 / 答题中 / 冷却中。这一屏是"已经被挡住了"，
+            // 所以是 锁定中；标题那一格让给轮换的鼓励语，情绪先到位，出口留在副标题里。
+            title: ShieldConfiguration.Label(text: voice.emoji + " " + voice.line, color: .white),
             subtitle: ShieldConfiguration.Label(
-                text: subtitleText,
+                text: parts.joined(separator: " · "),
                 color: UIColor(white: 1, alpha: 0.85)
             ),
             primaryButtonLabel: ShieldConfiguration.Label(text: "去答题", color: .white),
@@ -91,5 +100,20 @@ final class ShieldConfigurationExtension: ShieldConfigurationDataSource {
                 color: UIColor(white: 1, alpha: 0.82)
             )
         )
+    }
+
+    /// 把表情符号画成盾牌图标。系统模板只接受 UIImage，字符串塞不进去。
+    /// 画不出来就返回 nil，由调用方退回 SF Symbol——装饰失败不许连累主屏。
+    private static func emojiIcon(_ emoji: String) -> UIImage? {
+        let side: CGFloat = 150
+        let attributes: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 120)]
+        let text = NSString(string: emoji)
+        let measured = text.size(withAttributes: attributes)
+        UIGraphicsBeginImageContextWithOptions(CGSize(width: side, height: side), false, 1.0)
+        defer { UIGraphicsEndImageContext() }
+        guard UIGraphicsGetCurrentContext() != nil else { return nil }
+        text.draw(at: CGPoint(x: (side - measured.width) / 2, y: (side - measured.height) / 2),
+                  withAttributes: attributes)
+        return UIGraphicsGetImageFromCurrentImageContext()
     }
 }
