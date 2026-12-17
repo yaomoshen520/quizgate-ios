@@ -17,7 +17,7 @@ enum Lab {
     /// 中文串在 -O 下走不走 `__cstring` 我没有凭据（21 字节的整句在主工程命过中），
     /// 但 ASCII 长串在主工程一直是稳定的命中路径，所以判"哪一版编进了包"只认这一串。
     /// 它同时显示在屏幕上：他手里那枚到底是哪版，不用连我也猜。
-    static let buildTag = "SHIELDLAB-V8-NAMEDSTORE-REFRESH"
+    static let buildTag = "SHIELDLAB-V8-NAMED-SDK16-OK"
 
     static var defaults: UserDefaults? { UserDefaults(suiteName: suiteName) }
 
@@ -69,37 +69,32 @@ enum Lab {
         }
     }
 
-    /// 判决前先把三只系统传感器读干净，免得又拿"内存回读"当落盘凭据（#129 的病根）。
-    /// `stores` / `isActive` / `refresh(_:)` 三格都在 Apple 文档上，不是我拼的名字。
-    static func probe(_ label: String, store: ManagedSettingsStore) {
-        var names: [String] = []
-        for n in ManagedSettingsStore.stores { names.append(n.rawValue) }
-        record("[" + label + "] 系统在册store=" + (names.isEmpty ? "无" : names.sorted().joined(separator: ","))
-            + " 本store生效=" + (store.isActive ? "是" : "否"))
+    /// 12-17 20:2x 编译器当场给的边界：`stores` / `isActive` / `refresh(_:)` 三格在我们
+    /// 这套 SDK（部署目标 16.0）里**不存在**，全部报错；而 `ManagedSettingsStore(named:)`
+    /// 与 `Name("…")` 一次通过 ⇒ 具名 store 这条路在 177 的 iOS 16.1 上是合法 API。
+    /// 所以唯一的读数只认系统账本（ssh 读那条记录目录下有没有长出 tokenized/detokenized），
+    /// 内存回读仍然留着，但它不再是判据——那正是 #129 的病根。
+    static func probe(_ label: String, wrote: Int) {
+        record("[" + label + "] 递出代号 " + String(wrote) + " 颗")
     }
 
     /// 每个变体：写 → 立刻回读 → 追加到共享日志（扩展写的也进同一份日志，
     /// 这样主 App 被杀掉再打开还看得见"到点那一刻到底写了什么"）。
     static func apply(_ variant: String, selection: FamilyActivitySelection) -> Outcome {
         let store = ManagedSettingsStore()
-        probe(variant + " 写前", store: store)
         let all = selection.applicationTokens
         // 用 Set(…) 从切片推元素类型，绝不手写 `ApplicationToken`——
         // FamilyControls 与 ManagedSettings 两边都有同名符号，写死名字要么歧义报错，
         // 要么挑错那一个（今晚这类"手写不透明类型名"已经红过两轮）。
 
-        // 代号过期是文档明写的失效原因（`refresh(inout [ApplicationToken])` + `TokenExpiryMessage`），
-        // 而我们的 selection 是冷启动从 App Group 反序列化回来的（ContentView 的 restore 路径）。
-        // 所以带代号的写全被丢、零代号的写全落得住——这条相关性我之前一次没排掉。
-        var alive = Array(all)
-        let refreshErr = try? ManagedSettingsStore.refresh(&alive)
-        let revived = Set(alive)
-        if variant.contains("App") {
-            record("[" + variant + "] 代号 选中" + String(all.count) + " / 刷新后" + String(revived.count)
-                + (refreshErr == nil ? "" : " 刷新抛错"))
-        }
+        // 代号过期是文档明写的失效原因（`TokenExpiryMessage`），而我们的 selection
+        // 是冷启动从 App Group 反序列化回来的（ContentView 的 restore 路径）。
+        // 过期那格在 16.1 上没有可调的 API（`refresh(_:)` 编译不进来），只能靠他重选一次
+        // 拿到全新代号来间接判：重选后若带代号的写落得住，嫌疑就落在过期而不是 store 名。
+        let revived = all
 
         let one = Set(revived.prefix(1))
+        probe(variant, wrote: all.count)
 
         store.shield.applications = nil
         store.shield.applicationCategories = nil
@@ -145,11 +140,9 @@ enum Lab {
         // 判据不看这里的内存回读，只看 ssh 读 6F5ACC70 目录下有没有长出 tokenized/detokenized。
         case "V8 具名store写一颗":
             let nstore = ManagedSettingsStore(named: ManagedSettingsStore.Name(storeName))
-            probe("V8 写前", store: nstore)
             nstore.shield.applications = one.isEmpty ? nil : one
             record("[V8 具名store写一颗] 写入 " + String(one.count)
                 + " / 内存回读 " + String(nstore.shield.applications?.count ?? -1))
-            probe("V8 写后", store: nstore)
         default:
             break
         }
@@ -158,9 +151,8 @@ enum Lab {
                               wroteApps: variant.contains("App") ? (variant == "V5 两格一起写" || variant == "V2 全部选中App" ? revived.count : one.count) : 0,
                               readBackApps: store.shield.applications?.count ?? -1,
                               policyKept: store.shield.applicationCategories != nil)
-        if variant.hasPrefix("V8") { return outcome }   // V8 自己已经探过具名那格
+        if variant.hasPrefix("V8") { return outcome }   // V8 自己已经写过一行明细
         record(outcome.line)
-        probe(variant + " 写后", store: store)
         return outcome
     }
 
@@ -187,7 +179,6 @@ enum Lab {
         nstore.shield.applicationCategories = nil
         nstore.shield.webDomains = nil
         record("已清除全部盾牌（默认 + 具名 " + storeName + "）")
-        probe("清除后", store: store)
     }
 
     // 日志走 App Group，不走进程内数组：主 App 到点常常已经被系统划掉了。
