@@ -149,13 +149,14 @@ struct ContentView: View {
         center.stopMonitoring([Self.activity])
 
         let start = Date().addingTimeInterval(5)
-        // 区间长度有硬下限（生产那边实测 14 分钟被系统当场拒），这里直接排到起点之后 60 分钟，
-        // 终点用完整日期分量表达，免得跨午夜时落回起点之前。
-        let end = start.addingTimeInterval(60 * 60)
         let cal = Calendar.current
+        // A/B 的刀：区间形状逐字照抄生产那条今天真的被系统上过表的写法——
+        // 起点只给时分秒，终点固定写成当天 23:59（生产那边窗口约 20 小时，lab 原来是起点+60 分钟）。
+        let end = cal.date(bySettingHour: 23, minute: 59, second: 0, of: start)
+            ?? start.addingTimeInterval(60 * 60)
         let schedule = DeviceActivitySchedule(
-            intervalStart: cal.dateComponents([.year, .month, .day, .hour, .minute, .second], from: start),
-            intervalEnd: cal.dateComponents([.year, .month, .day, .hour, .minute, .second], from: end),
+            intervalStart: cal.dateComponents([.hour, .minute, .second], from: start),
+            intervalEnd: DateComponents(hour: 23, minute: 59),
             repeats: false)
 
         let event = DeviceActivityEvent(applications: selection.applicationTokens,

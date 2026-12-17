@@ -125,7 +125,7 @@ jobs:
           # 并且**让它成为硬断言**：命不中就红。这样传感器自己也被验了一次——
           # 它要是坏了，我不会再把"没命中"读成"没编进去"。
           EXE="$APP/$(plutil -extract CFBundleExecutable raw -o - "$APP/Info.plist")"
-          TAG=SHIELDLAB-BUILD-V1-V7-CMD-CHANNEL
+          TAG=SHIELDLAB-BUILD-WINDOW-END-OF-DAY
           grep -qa "$TAG" "$EXE" \
             || { printf '::error title=包内形状::宿主里没有 %s：这枚不是最新源码编的，或这条判据本身失效\n' "$TAG"; exit 1; }
           printf '::notice title=包内形状::宿主里有 %s，V1–V7 七格都在这枚包上\n' "$TAG"

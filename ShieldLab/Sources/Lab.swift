@@ -17,7 +17,7 @@ enum Lab {
     /// 中文串在 -O 下走不走 `__cstring` 我没有凭据（21 字节的整句在主工程命过中），
     /// 但 ASCII 长串在主工程一直是稳定的命中路径，所以判"哪一版编进了包"只认这一串。
     /// 它同时显示在屏幕上：他手里那枚到底是哪版，不用连我也猜。
-    static let buildTag = "SHIELDLAB-BUILD-V1-V7-CMD-CHANNEL"
+    static let buildTag = "SHIELDLAB-BUILD-WINDOW-END-OF-DAY"
 
     static var defaults: UserDefaults? { UserDefaults(suiteName: suiteName) }
 
