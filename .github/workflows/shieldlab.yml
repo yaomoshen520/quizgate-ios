@@ -43,47 +43,23 @@ jobs:
         run: |
           set +e
           cd ShieldLab
-
-          # 这一步是自裁决的阶梯，不是"编不过就失败"。12-17 14:11 那一轮它已经兑现过一次：
-          # 带开关先编，V6 的枚举成员名被编译器当场否证（`specific(_:)` 收的是 Set<ActivityCategoryToken>，
-          # 类别这格照样要引用 token），error 行原样贴成 annotation，随后自动回落、V1–V5 照样出包。
-          # 现在开关里只剩 V7 一格：它唯一没凭据的是 selection.categoryTokens 的元素类型
-          # 是否与 specific(_:) 入参同一种 Token。猜错仍然只红它自己，不多排一次队。
-          LAB_LOG=v6
-          attempt() {
-            rm -rf dd
-            xcodebuild \
-              -project ShieldLab.xcodeproj \
-              -scheme ShieldLab \
-              -configuration Release \
-              -destination 'generic/platform=iOS' \
-              -derivedDataPath dd \
-              CODE_SIGNING_ALLOWED=NO \
-              CODE_SIGNING_REQUIRED=NO \
-              CODE_SIGN_IDENTITY="" \
-              OTHER_SWIFT_FLAGS="$1" \
-              build > "lab-build.$LAB_LOG.log" 2>&1
-            return $?
-          }
-
-          if attempt '$(inherited) -D LAB_V6'; then
-            printf '::notice title=LAB_V6::V7 那一格编过了，包里带着它\n'
-            status=0
-          else
-            printf '::error title=LAB_V6::V7 那一格的类型对不上，已自动回落成不含它的包；下面 error 行就是编译器给的真签名\n'
-            sed -E 's#^[0-9-]{10}T[0-9:.]+Z[[:space:]]+##; s#^.*quizgate-ios/##' lab-build.v6.log \
-              | grep -E "error:" | sort -u | head -12 | sed -e "s/::/--/g" -e "s/^/::error::V7类型 /"
-            LAB_LOG=fallback
-            attempt '$(inherited)'
-            status=$?
-          fi
-
+          xcodebuild \
+            -project ShieldLab.xcodeproj \
+            -scheme ShieldLab \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath dd \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build > lab-build.log 2>&1
+          status=$?
           # 上一版栽过一次：管道里混进字面量 \n，sort 把它当文件名参数、直接不读 stdin，
           # 于是 errs.txt 永远是空的，红了三轮一行诊断都没拿到（见 ios.yml 同处注释）。
-          # 规矩由此固化：任何"报错通道"落地时都要有反例——这里 status=0 时不产行是正常的，
-          # 真正要防的是"红了却一行都没有"，所以下面两格都显式点名。
+          # 规矩由此固化：任何"报错通道"落地时都要有反例——status=0 时不产行是正常的，
+          # 真正要防的是"红了却一行都没有"，所以两格都显式点名。
           sed -E 's#^[0-9-]{10}T[0-9:.]+Z[[:space:]]+##; s#^.*quizgate-ios/##' \
-            "lab-build.$LAB_LOG.log" > lab-build.clean.log
+            lab-build.log > lab-build.clean.log
           grep -E "error:|no such module|Undefined symbol|ld: |fatal" lab-build.clean.log \
             | sort -u | head -30 > /tmp/laberrs.txt
           if [ "$status" != "0" ]; then
@@ -94,7 +70,7 @@ jobs:
               tail -25 lab-build.clean.log | sed -e "s/::/--/g" -e "s/^/::error::lab编译兜底尾 /"
             fi
           fi
-          echo "BUILD EXIT=$status LOG=lab-build.$LAB_LOG.log"
+          echo "BUILD EXIT=$status"
           exit "$status"
 
       - name: Sign ad-hoc and assemble ipa
@@ -143,15 +119,19 @@ jobs:
           n=$(ls "$APP/PlugIns" | grep -c '\.appex$')
           [ "$n" -eq 1 ] || { echo "PlugIns 里不是恰好 1 枚 appex（实际 $n）" >&2; exit 1; }
 
-          # 出包前把"这枚到底带没带 V7"数出来贴在页面上，不靠下载完再猜。
-          # 判据不能用开关名（#if 是预处理，不留字面量），要用那行**按钮文案本身**；
-          # 且它必须 >15 字节才会落进 __cstring（-O 下短串被内联，这是主工程验过的坑）。
+          # 「哪一版编进了包」这条判据换掉了。12-17 14:19 一轮里我同时拿到两条互相打脸的读数：
+          # notice 说 V7 编译通过，warning 说中文字面量不在包里。二者只可能是传感器错，
+          # 而中文串在 -O 下到底走不走 __cstring 我没有凭据 ⇒ 改认 Lab.buildTag 那串 ASCII 长标记，
+          # 并且**让它成为硬断言**：命不中就红。这样传感器自己也被验了一次——
+          # 它要是坏了，我不会再把"没命中"读成"没编进去"。
           EXE="$APP/$(plutil -extract CFBundleExecutable raw -o - "$APP/Info.plist")"
-          if grep -qa "V7 按已选类别锁" "$EXE"; then
-            printf '::notice title=包内形状::V7 字面量命中，这枚包带按已选类别锁\n'
-          else
-            printf '::warning title=包内形状::V7 字面量不在包里：这枚是回落后的 V1–V6\n'
-          fi
+          TAG=SHIELDLAB-BUILD-V1-V7-CATEGORY-TOKEN-SPECIFIC
+          grep -qa "$TAG" "$EXE" \
+            || { printf '::error title=包内形状::宿主里没有 %s：这枚不是最新源码编的，或这条判据本身失效\n' "$TAG"; exit 1; }
+          printf '::notice title=包内形状::宿主里有 %s，V1–V7 七格都在这枚包上\n' "$TAG"
+          # 中文串那一格降成观测：它只回答"-O 之后中文进不进 cstring"，不再参与判决。
+          printf '::notice title=中文串观测::V7 中文标记命中 %s 处（这条只在诊断"字面量传感器"时用）\n' \
+            "$(grep -a -o -c '按已选类别锁' "$EXE" || true)"
 
           rm -rf stage && mkdir -p stage/Payload
           cp -R "$APP" stage/Payload/
@@ -184,9 +164,10 @@ jobs:
       - name: Publish rolling release
         run: |
           set -e
-          # 每个守卫都得自己喊出声音。上一轮这一步红成 exit 1，原因只写在 echo 里，
+          # 每个守卫都得自己喊出声音。12-17 14:11 那一轮这一步红成 exit 1，原因只写在 echo 里，
           # 而日志要 admin 登录态才读得到（403 是权限不是配额）——等于白丢一轮、还答不出丢了哪一轮。
-          die() { printf '::error title=publish守卫::%s\n' "$1"; echo "$1" >&2; exit 1; }
+          # 四条分支都本地跑过反例：无产物 / 假 zip / 缺 appex / 齐活走到 gh。
+          die() { printf '::error title=publish守卫::%s\n' "$(printf '%s' "$1" | tr '\n\r' '  ' | head -c 400)"; echo "$1" >&2; exit 1; }
           found=""
           for f in out/*/ShieldLab.ipa; do [ -f "$f" ] && found="$f" && break; done
           [ -n "$found" ] || { ls -R out >&2 || true; die "三腿没一枚出包（多半是排队被砍）"; }
@@ -198,11 +179,12 @@ jobs:
           sha256sum ShieldLab.ipa
           # 固定 tag 的滚动 release：地址永远不变，手机侧载不用每次换链接。不挪 tag（挪要 git push 用凭据）。
           if ! gh release view shieldlab -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create shieldlab --target "$GITHUB_SHA" --title "ShieldLab 实验包" \
-              --notes "最小落盾实验台：授权 → 选 App → 逐个写变体回读（含空集合 vs nil）→ 15 分钟到点由 Monitor 扩展按选定写法自动落盾" \
-              || die "gh release create 失败（多半是 contents 权限或 tag 撞车）"
+            msg=$(gh release create shieldlab --target "$GITHUB_SHA" --title "ShieldLab 实验包" \
+              --notes "最小落盾实验台：授权 → 选 App → 七个写变体逐个回读（含空集合 vs nil、按已选类别锁）→ 15 分钟到点由 Monitor 扩展按选定写法自动落盾" 2>&1) \
+              || die "gh release create 失败：${msg:-gh-no-output}"
           fi
-          gh release upload shieldlab ShieldLab.ipa --clobber -R "$GITHUB_REPOSITORY" \
-            || die "gh release upload 失败"
+          msg=$(gh release upload shieldlab ShieldLab.ipa --clobber -R "$GITHUB_REPOSITORY" 2>&1) \
+            || die "gh release upload 失败：${msg:-gh-no-output}"
+          printf '::notice title=发布::滚动 release shieldlab 已更新，地址不变\n'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

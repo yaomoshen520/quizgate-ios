@@ -12,6 +12,13 @@ enum Lab {
 
     static let suiteName = "group.com.quizgate.lab"
 
+    /// 包身份标记。**故意用 ASCII 长串**：12-17 14:19 那一轮，三腿都报"V7 编译过了"，
+    /// 却同时报"中文字面量不在包里"——同一个 job 里两条读数互相打脸。
+    /// 中文串在 -O 下走不走 `__cstring` 我没有凭据（21 字节的整句在主工程命过中），
+    /// 但 ASCII 长串在主工程一直是稳定的命中路径，所以判"哪一版编进了包"只认这一串。
+    /// 它同时显示在屏幕上：他手里那枚到底是哪版，不用连我也猜。
+    static let buildTag = "SHIELDLAB-BUILD-V1-V7-CATEGORY-TOKEN-SPECIFIC"
+
     static var defaults: UserDefaults? { UserDefaults(suiteName: suiteName) }
 
     /// App Group 的偏好必须按 suite 名同步，用 `kCFPreferencesCurrentApplication` 等于什么都没做，
@@ -79,22 +86,19 @@ enum Lab {
         case "V6 写空集合不写nil":
             store.shield.applications = []
 
-#if LAB_V6
         // 12-17 从 196 上晷的落盘文件里读到的形状：
         //   shield.applications = []（空）+ applicationCategories.categories = [DH1001…AllAppsAndCategories]
         // 我先前把这条读成「人家锁的是类别、一个 App 代号都没引用」——**这句已被编译器当场否证**：
         //   Lab.swift:84 error: type 'Set<ActivityCategoryToken>.ArrayLiteralElement'
         //                     (aka 'Token<ActivityCategory>') has no member 'games'
-        // 也就是 `specific(_:)` 收的就是 Set<ActivityCategoryToken>，类别这一格照样要引用 token，
+        // 也就是 `specific(_:)` 收的就是 Set<ActivityCategoryToken>，类别这一格照样要引用代号，
         // 根本不存在「写死枚举、不引用代号」的形状；那本 plist 是系统 detokenize 之后的结果，不是人家的入参。
         // V7 才是产品要的那一格：类别由用户在选 App 页勾的类别决定。
-        // 它还关在开关里，只因为一件事我没有一手凭据：`selection.categoryTokens` 的元素类型
-        // 与 `specific(_:)` 入参的元素类型是否同一个 Token<ActivityCategory>
-        // （两边都出自 ManagedSettings，八成是同的，但同一轮里我已经错过一次）。
+        // 开关 12-17 14:19 撤掉了——那一轮三腿都报同一格编译通过，
+        // `selection.categoryTokens` 与 `specific(_:)` 确实是同一种 Token，这条现在有凭据了。
         case "V7 按已选类别锁":
             let cats = selection.categoryTokens
             store.shield.applicationCategories = cats.isEmpty ? nil : .specific(cats)
-#endif
         default:
             break
         }

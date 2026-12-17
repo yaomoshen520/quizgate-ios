@@ -23,12 +23,11 @@ struct ContentView: View {
 
     private static let variants: [String] = {
         var list = ["V1 一颗App", "V2 全部选中App", "V3 全拦不留名单",
-                   "V4 全拦但留一颗", "V5 两格一起写", "V6 写空集合不写nil"]
-#if LAB_V6
-        list.append("V7 按已选类别锁")
-#endif
+                   "V4 全拦但留一颗", "V5 两格一起写", "V6 写空集合不写nil",
+                   "V7 按已选类别锁"]
         return list
     }()
+    private let labTag = "本机装的哪一版 " + Lab.buildTag
     private static let activity = DeviceActivityName("lab.cycle")
     private static let threshold = DeviceActivityEvent.Name("lab.t15")
 
@@ -83,6 +82,11 @@ struct ContentView: View {
                     Text(armedNote)
                 }
 
+                Section(labTag) {
+                    Text("上面这串就是 CI 判「哪一版编进了包」用的同一串，两边对得上才说明手里这枚是新版。")
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
+
                 Section("读数（这份日志在 App Group 里，扩展写的也在里面）") {
                     ForEach(lines.reversed().prefix(40), id: \.self) { Text($0).font(.system(.caption, design: .monospaced)) }
                     Button("刷新") { refresh() }
@@ -129,7 +133,7 @@ struct ContentView: View {
     }
 
     private func arm() {
-        // 只勾了类别、没勾单 App 也要能排——V7 走的是类别格，压根不碰 App 代号。
+        // 只勾了类别、没勾单 App 也要能排——V7 写的是类别那一格，不碰 applications。
         guard !selection.applicationTokens.isEmpty || !selection.categoryTokens.isEmpty else {
             Lab.record("排定时失败：App 和类别都还没选")
             refresh()
