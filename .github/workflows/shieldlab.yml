@@ -178,8 +178,12 @@ jobs:
           cp "$found" ShieldLab.ipa
           sha256sum ShieldLab.ipa
           # 固定 tag 的滚动 release：地址永远不变，手机侧载不用每次换链接。不挪 tag（挪要 git push 用凭据）。
+          # 12-17 这行红过一次，原因不是权限：这一 job 没有 checkout 步骤，工作目录里
+          # **没有 git 仓库**，而 gh 只认 `-R` 或 `GH_REPO`，不会去读 Actions 给的 `GITHUB_REPOSITORY`。
+          # 症状对得上两条一手读数：release `shieldlab` 匿名查是 404、tags 列表只有 `ios-build`
+          # （⇒ 不是 tag 撞车，view 那次 404 是真的没有）；而 ios.yml 那条 create 每次都带 -R 才发得出去。
           if ! gh release view shieldlab -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            msg=$(gh release create shieldlab --target "$GITHUB_SHA" --title "ShieldLab 实验包" \
+            msg=$(gh release create shieldlab -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "ShieldLab 实验包" \
               --notes "最小落盾实验台：授权 → 选 App → 七个写变体逐个回读（含空集合 vs nil、按已选类别锁）→ 15 分钟到点由 Monitor 扩展按选定写法自动落盾" 2>&1) \
               || die "gh release create 失败：${msg:-gh-no-output}"
           fi
