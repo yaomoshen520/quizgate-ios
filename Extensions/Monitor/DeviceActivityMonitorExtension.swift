@@ -107,7 +107,8 @@ final class DeviceActivityMonitorExtension: DeviceActivityMonitor {
             // 授权按扩展的视角抹掉——ad-hoc 签名下扩展问系统永远问不到。
             state.extensionAuthorizationRaw = liveStatus == .approved ? "approved" : String(describing: liveStatus)
             decision = GatePolicy.decide(state, nowMs: state.nowMs())
-            didWriteShield = ShieldWriter.reconcile(decision: decision, state: &state)
+            didWriteShield = ShieldWriter.reconcile(decision: decision, state: &state,
+                                                    from: "Monitor扩展")
         }
         guard case .ok(let state) = result else {
             var why = "非 .ok 分支"

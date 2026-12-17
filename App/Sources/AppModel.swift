@@ -965,7 +965,7 @@ final class AppModel: ObservableObject {
         // 主 App 这一路优先用内存里那份活的 selection：picker 刚产出的令牌最接近系统给的原物。
         // 扩展没有这份对象，只能走归档，两边读数在日志里分开，才知道差在哪一步。
         if ShieldWriter.reconcile(decision: current, state: &mutated,
-                                  live: selection) {
+                                  live: selection, from: "主App") {
             state = mutated
             let readback = "写入\(state.shieldWroteApps.map(String.init) ?? "?")/回读\(state.shieldReadbackApps.map(String.init) ?? "?")/代号\(state.shieldTokenSource ?? "?")/画盾\(state.shieldDrawCount ?? 0)次"
             if !current.wantsShield {

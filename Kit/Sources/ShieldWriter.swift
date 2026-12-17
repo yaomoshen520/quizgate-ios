@@ -41,8 +41,13 @@ public enum ShieldWriter {
     /// - Parameter live: 主 App 内存里那份刚选出来的选择（没过盘）。扩展没有它，传 nil。
     ///   优先用活的那一份：12-16 的读数就是"不填代号系统收、填我们存的代号不收"，
     ///   能不过一次盘就不多一次变形机会。
+    /// - Parameter from: **谁按的这一下**。两枚调用点（主 App / Monitor 扩展）写的东西一模一样，
+    ///   可系统收不收很可能不一样——扩展用的是从盘上解回来的代号，主 App 用的是选择器刚给的活对象。
+    ///   12-18 那轮日志里 `apps=69` 证明代号是拿得到的，所以断点只剩"哪一侧写才生效"这一问，
+    ///   不把这格标进日志就永远分不开。
     @discardableResult
-    public static func apply(selectionData: Data?, live: FamilyActivitySelection? = nil) -> ApplyResult {
+    public static func apply(selectionData: Data?, live: FamilyActivitySelection? = nil,
+                             from: String) -> ApplyResult {
         let source = tokenSource(live)
         let selection = source == "内存" ? live : SelectionArchive.decode(selectionData)
         guard let selection, !SelectionArchive.isEmpty(selection) else {
@@ -88,13 +93,22 @@ public enum ShieldWriter {
         let readApps = store.shield.applications?.count ?? -1
         let readWeb = store.shield.webDomains?.count ?? -1
         let keptPolicy = store.shield.applicationCategories != nil
+        // 第二把尺子：**换一个全新实例**再读一次。这一步纯读、零副作用，
+        // 但它能把两种完全不同的病分开：
+        //   同实例 nil + 新实例 nil   → 系统真没收下这次写；
+        //   同实例 nil + 新实例 有值  → 是**我们这把尺子瞎**（读法错了），
+        //                            那 `confirmed` 一直是假阴性，`shieldApplied` 也就一直记错。
+        // 12-18 那轮 `apps=69 / 回读 -1 / shieldDraw=0` 正好卡在这两种解释分不开的位置上。
+        let crossApps = freshStore().shield.applications?.count ?? -1
         // 确认条件跟着写进去的内容走：只写了域名时回读 apps 本来就该是 0，
         // 那时候能证明 daemon 认了的是域名那一格。
         let confirmed = appCount > 0 ? readApps == appCount : readWeb == webCount
         let wrote = "落盾写入选择 apps=" + String(appCount) + " cats=" + String(catCount)
             + "（分类不写） web=" + String(webCount) + " iec=" + String(selection.includeEntireCategory)
+            + " 由=" + from + " 代号来自=" + source
         let readback = "写后回读系统盾 apps=" + String(readApps) + " web=" + String(readWeb)
             + " 策略格=" + (keptPolicy ? "还在" : "nil")
+            + " 换实例再读=" + String(crossApps)
         DiagLog.record("shield", wrote, level: .warn)
         DiagLog.record("shield", readback, level: .warn)
         return .applied(wroteApps: appCount, readBackApps: readApps, confirmed: confirmed)
@@ -144,14 +158,14 @@ public enum ShieldWriter {
     @discardableResult
     public static func reconcile(
         decision: GateDecision, state: inout SharedState,
-        live: FamilyActivitySelection? = nil
+        live: FamilyActivitySelection? = nil, from: String
     ) -> Bool {
         guard GatePolicy.needsShieldWrite(decision: decision, currentlyApplied: state.shieldApplied) else {
             return false
         }
         state.shieldTokenSource = tokenSource(live)
         if decision.wantsShield {
-            switch apply(selectionData: state.selectionData, live: live) {
+            switch apply(selectionData: state.selectionData, live: live, from: from) {
             case .applied(let wrote, let read, let confirmed):
                 state.shieldWroteApps = wrote
                 state.shieldReadbackApps = read
