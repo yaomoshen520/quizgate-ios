@@ -17,9 +17,19 @@ enum Lab {
     /// 中文串在 -O 下走不走 `__cstring` 我没有凭据（21 字节的整句在主工程命过中），
     /// 但 ASCII 长串在主工程一直是稳定的命中路径，所以判"哪一版编进了包"只认这一串。
     /// 它同时显示在屏幕上：他手里那枚到底是哪版，不用连我也猜。
-    static let buildTag = "SHIELDLAB-BUILD-V1-V7-THRESHOLD-5MIN"
+    static let buildTag = "SHIELDLAB-BUILD-V1-V7-CMD-CHANNEL"
 
     static var defaults: UserDefaults? { UserDefaults(suiteName: suiteName) }
+
+    /// 远程命令通道：把命令写进共享容器里的 `labcmd.txt`，界面上一颗按钮都不用点。
+    /// 开这一格是因为这台机的操作侧只剩 ssh——越狱基座里没有注入手势的工具
+    /// （`/var/jb/usr/bin` 只有 uiopen/uialert/uicache/touch），而「排定时」原本只有屏幕按钮一个入口。
+    static func commandText() -> String? {
+        guard let dir = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: suiteName) else {
+            return nil
+        }
+        return try? String(contentsOf: dir.appendingPathComponent("labcmd.txt"), encoding: .utf8)
+    }
 
     /// App Group 的偏好必须按 suite 名同步，用 `kCFPreferencesCurrentApplication` 等于什么都没做，
     /// 表现就是"扩展说没配过 App"。这条是主 App 那边踩过的同一个坑。

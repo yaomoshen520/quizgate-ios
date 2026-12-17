@@ -125,7 +125,7 @@ jobs:
           # 并且**让它成为硬断言**：命不中就红。这样传感器自己也被验了一次——
           # 它要是坏了，我不会再把"没命中"读成"没编进去"。
           EXE="$APP/$(plutil -extract CFBundleExecutable raw -o - "$APP/Info.plist")"
-          TAG=SHIELDLAB-BUILD-V1-V7-THRESHOLD-5MIN
+          TAG=SHIELDLAB-BUILD-V1-V7-CMD-CHANNEL
           grep -qa "$TAG" "$EXE" \
             || { printf '::error title=包内形状::宿主里没有 %s：这枚不是最新源码编的，或这条判据本身失效\n' "$TAG"; exit 1; }
           printf '::notice title=包内形状::宿主里有 %s，V1–V7 七格都在这枚包上\n' "$TAG"
@@ -142,11 +142,14 @@ jobs:
             || { printf '::error title=扩展形状::appex 里没有 %s：到点干活的那枚不是新版（或 Monitor 没再引用这串标记）\n' "$TAG"; exit 1; }
           printf '::notice title=扩展形状::appex 里有 %s（%s 字节）\n' "$TAG" "$(wc -c < "$AEXE")"
           # 「到点真的会去写盾」这条路径有没有编进扩展：18 字节的中文串是硬命中的（旧包实测 1 处）。
+          # **中文串必须加 LC_ALL=C**：12-17 16:1x 同一枚 appex，CI 这条报 0 处、
+          # 我在本机按原始字节数到 1 处（大小 111,632 完全相同）——BSD grep 在 UTF-8 locale 下
+          # 数二进制里的中文字面量会假阴性。加 LC_ALL=C 后设备上量的那 1 处才对得上。
           printf '::notice title=落盾路径::appex 里"扩展到点落盾"命中 %s 处\n' \
-            "$(grep -a -o -c '扩展到点落盾' "$AEXE" || true)"
+            "$(LC_ALL=C grep -a -o -c '扩展到点落盾' "$AEXE" || true)"
           # 中文串那一格降成观测：它只回答"-O 之后中文进不进 cstring"，不再参与判决。
           printf '::notice title=中文串观测::V7 中文标记命中 %s 处（这条只在诊断"字面量传感器"时用）\n' \
-            "$(grep -a -o -c '按已选类别锁' "$EXE" || true)"
+            "$(LC_ALL=C grep -a -o -c '按已选类别锁' "$EXE" || true)"
 
           rm -rf stage && mkdir -p stage/Payload
           cp -R "$APP" stage/Payload/
@@ -199,7 +202,7 @@ jobs:
           # （⇒ 不是 tag 撞车，view 那次 404 是真的没有）；而 ios.yml 那条 create 每次都带 -R 才发得出去。
           if ! gh release view shieldlab -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             msg=$(gh release create shieldlab -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "ShieldLab 实验包" \
-              --notes "最小落盾实验台：授权 → 选 App → 七个写变体逐个回读（含空集合 vs nil、按已选类别锁）→ 5 分钟到点由 Monitor 扩展按选定写法自动落盾" 2>&1) \
+              --notes "最小落盾实验台：授权 → 选 App（冷启动会把已选读回来）→ 七个写变体逐个回读（含空集合 vs nil、按已选类别锁）→ 5 分钟到点由 Monitor 扩展按选定写法自动落盾；新增共享容器 labcmd.txt 远程命令通道（dial/arm/stop/press/clear/reload/status），免手点" 2>&1) \
               || die "gh release create 失败：${msg:-gh-no-output}"
           fi
           msg=$(gh release upload shieldlab ShieldLab.ipa --clobber -R "$GITHUB_REPOSITORY" 2>&1) \

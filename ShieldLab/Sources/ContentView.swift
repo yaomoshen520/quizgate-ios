@@ -1,3 +1,4 @@
+import Combine
 import DeviceActivity
 import FamilyControls
 import Foundation
@@ -20,6 +21,7 @@ struct ContentView: View {
     @State private var lines: [String] = Lab.log()
     @State private var armedNote = "定时没排"
     @State private var autoVariant = Lab.autoVariant()
+    @State private var lastCmd = ""
 
     private static let variants: [String] = {
         var list = ["V1 一颗App", "V2 全部选中App", "V3 全拦不留名单",
@@ -93,7 +95,11 @@ struct ContentView: View {
                 }
             }
             .navigationTitle("ShieldLab")
-            .onAppear(perform: refresh)
+            .onAppear {
+                refresh()
+                restore()
+            }
+            .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in pump() }
             .familyActivityPicker(isPresented: $showPicker, selection: $selection)
             .onChange(of: selection) { next in
                 Lab.save(next)
@@ -170,5 +176,69 @@ struct ContentView: View {
     private func refresh() {
         lines = Lab.log()
         status = "本进程核实：" + String(describing: AuthorizationCenter.shared.authorizationStatus)
+    }
+
+    /// 冷启动时 `selection` 是全新空对象，而扩展读的是共享格里那份——
+    /// 不读回来就会看见"一颗 App 都没选"的假象（V1/V2/V7 全灰），与盘上的令牌无关。
+    private func restore() {
+        guard let s = Lab.load() else {
+            Lab.record("开屏恢复：共享格里没有已选")
+            return
+        }
+        selection = s
+        Lab.record("开屏恢复已选 apps=" + String(s.applicationTokens.count)
+            + " 类别=" + String(s.categoryTokens.count)
+            + " 域名=" + String(s.webDomainTokens.count))
+    }
+
+    private func pump() {
+        guard let text = Lab.commandText(), text != lastCmd else { return }
+        lastCmd = text
+        Lab.record("收到命令 [" + text.replacingOccurrences(of: "\n", with: " ; ") + "]")
+        for raw in text.split(whereSeparator: { $0 == "\n" || $0 == ";" }) {
+            run(String(raw).trimmingCharacters(in: .whitespaces))
+        }
+        refresh()
+    }
+
+    private func run(_ cmd: String) {
+        let parts = cmd.split(separator: " ").map(String.init)
+        guard let verb = parts.first else { return }
+        func variant(_ token: String) -> String? {
+            Self.variants.first { $0.hasPrefix(token) }
+        }
+        switch verb {
+        case "dial":
+            guard parts.count > 1, let hit = variant(parts[1]) else {
+                Lab.record("命令 dial 没有那一格 " + (parts.count > 1 ? parts[1] : "（缺参数）"))
+                return
+            }
+            autoVariant = hit
+            Lab.setAutoVariant(hit)
+            Lab.record("定时落盾写法改为 " + hit)
+        case "arm":
+            arm()
+        case "stop":
+            DeviceActivityCenter().stopMonitoring([Self.activity])
+            Lab.record("远程停掉定时")
+            armedNote = "定时已停"
+        case "press":
+            guard parts.count > 1, let hit = variant(parts[1]) else {
+                Lab.record("命令 press 没有那一格 " + (parts.count > 1 ? parts[1] : "（缺参数）"))
+                return
+            }
+            fire(hit)
+        case "clear":
+            Lab.clear()
+            refresh()
+        case "reload":
+            restore()
+        case "status":
+            Lab.record("状态 apps=" + String(selection.applicationTokens.count)
+                + " 类别=" + String(selection.categoryTokens.count)
+                + " 拨档=" + Lab.autoVariant() + " " + status)
+        default:
+            Lab.record("不认识的命令 " + cmd)
+        }
     }
 }
