@@ -29,7 +29,7 @@ struct ContentView: View {
     }()
     private let labTag = "本机装的哪一版 " + Lab.buildTag
     private static let activity = DeviceActivityName("lab.cycle")
-    private static let threshold = DeviceActivityEvent.Name("lab.t15")
+    private static let threshold = DeviceActivityEvent.Name("lab.t5")
 
     var body: some View {
         NavigationView {
@@ -63,7 +63,7 @@ struct ContentView: View {
                     Button("立刻解除全部盾牌") { Lab.clear(); refresh() }
                 }
 
-                Section("4 定时 15 分钟到点自动锁（主 App 被划掉也要成立）") {
+                Section("4 定时 5 分钟到点自动锁（主 App 被划掉也要成立）") {
                     Picker("到点用哪一格写法", selection: $autoVariant) {
                         ForEach(Self.variants, id: \.self) { Text($0).tag($0) }
                     }
@@ -72,7 +72,7 @@ struct ContentView: View {
                         Lab.setAutoVariant(next)
                         Lab.record("定时落盾写法改为 " + next)
                     }
-                    Button("排 15 分钟定时") { arm() }
+                    Button("排 5 分钟定时") { arm() }
                     Button("停掉定时") {
                         DeviceActivityCenter().stopMonitoring([Self.activity])
                         Lab.record("手动停止定时")
@@ -155,10 +155,10 @@ struct ContentView: View {
         let event = DeviceActivityEvent(applications: selection.applicationTokens,
                                         categories: selection.categoryTokens,
                                         webDomains: selection.webDomainTokens,
-                                        threshold: DateComponents(minute: 15))
+                                        threshold: DateComponents(minute: 5))
         do {
             try center.startMonitoring(Self.activity, during: schedule, events: [Self.threshold: event])
-            armedNote = "已排：15 分钟阈值，区间到 " + end.formatted(date: .omitted, time: .standard)
+            armedNote = "已排：5 分钟阈值，区间到 " + end.formatted(date: .omitted, time: .standard)
             Lab.record("排定时成功 armed=" + String(center.activities.contains(Self.activity)))
         } catch {
             armedNote = "排定时失败：" + error.localizedDescription

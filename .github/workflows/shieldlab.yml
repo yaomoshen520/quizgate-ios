@@ -125,10 +125,25 @@ jobs:
           # 并且**让它成为硬断言**：命不中就红。这样传感器自己也被验了一次——
           # 它要是坏了，我不会再把"没命中"读成"没编进去"。
           EXE="$APP/$(plutil -extract CFBundleExecutable raw -o - "$APP/Info.plist")"
-          TAG=SHIELDLAB-BUILD-V1-V7-CATEGORY-TOKEN-SPECIFIC
+          TAG=SHIELDLAB-BUILD-V1-V7-THRESHOLD-5MIN
           grep -qa "$TAG" "$EXE" \
             || { printf '::error title=包内形状::宿主里没有 %s：这枚不是最新源码编的，或这条判据本身失效\n' "$TAG"; exit 1; }
           printf '::notice title=包内形状::宿主里有 %s，V1–V7 七格都在这枚包上\n' "$TAG"
+          # 扩展那一枚也单独判一次版。12-17 15:5x 那轮：定时整头整尾共享格里连一行扩展日志都没有，
+          # 要分"扩展没被系统唤起来"还是"唤起来了但日志没落"，前提是**手里这枚 appex 确实是新版**。
+          # 这条能成立的条件我刚在设备上那枚 appex 上量过：≤15 字节的字面量会被小串内联掉
+          # （`lab.t15` 7 字节 → 主 App 与扩展各 0 命中），所以只有 Monitor 自己引用的
+          # `Lab.buildTag`（45 字节）才判得了扩展的版本——那行引用就写在 intervalDidStart 里。
+          # 反例已跑：同一处改数旧标记 `SHIELDLAB-BUILD-V1-V7-CATEGORY-TOKEN-SPECIFIC`，
+          # 拖下来的 appex 命中 0、宿主命中 1 ⇒ 这条判据既能命中也报得出反例。
+          AEX="$APP/PlugIns/ShieldLabMonitor.appex"
+          AEXE="$AEX/$(plutil -extract CFBundleExecutable raw -o - "$AEX/Info.plist")"
+          grep -qa "$TAG" "$AEXE" \
+            || { printf '::error title=扩展形状::appex 里没有 %s：到点干活的那枚不是新版（或 Monitor 没再引用这串标记）\n' "$TAG"; exit 1; }
+          printf '::notice title=扩展形状::appex 里有 %s（%s 字节）\n' "$TAG" "$(wc -c < "$AEXE")"
+          # 「到点真的会去写盾」这条路径有没有编进扩展：18 字节的中文串是硬命中的（旧包实测 1 处）。
+          printf '::notice title=落盾路径::appex 里"扩展到点落盾"命中 %s 处\n' \
+            "$(grep -a -o -c '扩展到点落盾' "$AEXE" || true)"
           # 中文串那一格降成观测：它只回答"-O 之后中文进不进 cstring"，不再参与判决。
           printf '::notice title=中文串观测::V7 中文标记命中 %s 处（这条只在诊断"字面量传感器"时用）\n' \
             "$(grep -a -o -c '按已选类别锁' "$EXE" || true)"
@@ -184,7 +199,7 @@ jobs:
           # （⇒ 不是 tag 撞车，view 那次 404 是真的没有）；而 ios.yml 那条 create 每次都带 -R 才发得出去。
           if ! gh release view shieldlab -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             msg=$(gh release create shieldlab -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "ShieldLab 实验包" \
-              --notes "最小落盾实验台：授权 → 选 App → 七个写变体逐个回读（含空集合 vs nil、按已选类别锁）→ 15 分钟到点由 Monitor 扩展按选定写法自动落盾" 2>&1) \
+              --notes "最小落盾实验台：授权 → 选 App → 七个写变体逐个回读（含空集合 vs nil、按已选类别锁）→ 5 分钟到点由 Monitor 扩展按选定写法自动落盾" 2>&1) \
               || die "gh release create 失败：${msg:-gh-no-output}"
           fi
           msg=$(gh release upload shieldlab ShieldLab.ipa --clobber -R "$GITHUB_REPOSITORY" 2>&1) \

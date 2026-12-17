@@ -12,11 +12,15 @@ final class Monitor: DeviceActivityMonitor {
 
     private enum Names {
         static let activity = "lab.cycle"
-        static let threshold = "lab.t15"
+        static let threshold = "lab.t5"
     }
 
     override func intervalDidStart(for activity: DeviceActivityName) {
-        Lab.record("扩展 intervalDidStart " + activity.rawValue)
+        // 这行**必须**带上 Lab.buildTag：12-17 拖下设备上那枚 appex 逐字节数过，
+        // `lab.t15`（7 字节）在主 App 和扩展里都是 0 命中，而「扩展到点落盾」（18 字节）命中 1——
+        // 也就是 ≤15 字节的字面量会被小串内联掉、根本不进二进制，扩展里没有别的串能判版。
+        // 只有 Monitor 自己引用这串长标记，CI 才有办法证明"到点干活的那枚是新版"。
+        Lab.record("扩展 intervalDidStart " + activity.rawValue + " " + Lab.buildTag)
     }
 
     override func intervalDidEnd(for activity: DeviceActivityName) {
