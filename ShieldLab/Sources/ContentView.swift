@@ -59,7 +59,7 @@ struct ContentView: View {
                 Section("3 手动逐个变体（写完 25 秒自动解除）") {
                     ForEach(Self.variants, id: \.self) { name in
                         Button(name) { fire(name) }
-                            .disabled(name.contains("App") && selection.applicationTokens.isEmpty)
+                            .disabled(Lab.needsAppTokens(name) && selection.applicationTokens.isEmpty)
                             .disabled(name == "V7 按已选类别锁" && selection.categoryTokens.isEmpty)
                     }
                     Button("立刻解除全部盾牌") { Lab.clear(); refresh() }

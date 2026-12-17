@@ -17,7 +17,7 @@ enum Lab {
     /// 中文串在 -O 下走不走 `__cstring` 我没有凭据（21 字节的整句在主工程命过中），
     /// 但 ASCII 长串在主工程一直是稳定的命中路径，所以判"哪一版编进了包"只认这一串。
     /// 它同时显示在屏幕上：他手里那枚到底是哪版，不用连我也猜。
-    static let buildTag = "SHIELDLAB-V8-NAMED-SDK16-OK"
+    static let buildTag = "SHIELDLAB-V9-ZEROTOKEN-GATE-V8"
 
     static var defaults: UserDefaults? { UserDefaults(suiteName: suiteName) }
 
@@ -80,6 +80,14 @@ enum Lab {
 
     /// 每个变体：写 → 立刻回读 → 追加到共享日志（扩展写的也进同一份日志，
     /// 这样主 App 被杀掉再打开还看得见"到点那一刻到底写了什么"）。
+    /// 哪些实验格非有 App 代号不可。**判据只写这一处**：屏幕上的按钮禁用态与 `apply` 里的
+    /// 拒发都从这里取。按格子名字猜需求会漏（V8 的名字里没有 "App" 两个字，正好漏过一次），
+    /// 和把版本串抄成两份再手工同步是同一类错。
+    static func needsAppTokens(_ variant: String) -> Bool {
+        for p in ["V1", "V2", "V4", "V5", "V8"] where variant.hasPrefix(p) { return true }
+        return false
+    }
+
     static func apply(_ variant: String, selection: FamilyActivitySelection) -> Outcome {
         let store = ManagedSettingsStore()
         let all = selection.applicationTokens
@@ -95,6 +103,16 @@ enum Lab {
 
         let one = Set(revived.prefix(1))
         probe(variant, wrote: all.count)
+
+        // 零代号时下面这些格子写出去的是 nil，也就是"清空这一格"，而不是"锁这几颗"没锁住。
+        // 12-17 那四轮"带代号的写被系统丢弃"里就有三轮是这么空跑的（§39 撤回收口那条）。
+        // 这一道闸原先只存在于屏幕上的 `disabled`，而它按"名字里含 App"判——
+        // V8 那颗叫"具名store写一颗"，名字里没有 App，正好绕过去，于是本轮唯一还没打的
+        // 那一格会自己退化成"清空"。所以拒发要写在**干活的那一层**，判据只留一处。
+        if needsAppTokens(variant) && all.isEmpty {
+            record("[" + variant + "] 拒发：App 代号 0 颗，递出去等于清空那一格，判不了任何事")
+            return Outcome(variant: variant, wroteApps: -1, readBackApps: -1, policyKept: false)
+        }
 
         store.shield.applications = nil
         store.shield.applicationCategories = nil
