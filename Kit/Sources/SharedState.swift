@@ -155,6 +155,12 @@ public struct SharedState: Codable, Equatable, Sendable {
     public var avatarId: Int?
     /// 孩子当前选用的萌宠配色。只缓存颜色，不缓存装扮槽位；可选键缺省为 nil，
     /// 保证旧 payload 无需升 schemaVersion 也能继续解码。
+    ///
+    /// 2026-12-17 iOS 端拆掉形象之后这两格**没人读也没人写**了，但**故意留着删不得**：
+    /// 这个结构是手写 CodingKeys 的，少一个键就等于旧归档缺了一个 required 键，
+    /// 现网那台手机上已存好的 `shieldApplied` / 台账会整份解不出来——
+    /// 那正好是「本地状态读不出来」那条 ERROR 分支，等于我们自己的改版替孩子开了门。
+    /// 真要清，得先给 `init(from:)` 补上按 key 的容错解码，再单独一版删字段。
     public var outfitMainColor: String?
     public var outfitBellyColor: String?
     /// 本轮答题进度。Shield 扩展只能读 App Group，不能等主 App 活着才更新，
