@@ -118,6 +118,15 @@ public struct SharedState: Codable, Equatable, Sendable {
     /// 症状就是"启动很卡 + 系统授权弹窗出不来"。这一格只用来掐掉重复尝试，
     /// 不参与任何拦截判定。
     public var lastShieldAttemptMs: Int64?
+    /// 严格模式四格的**家长意图**（不是系统回读）。
+    ///
+    /// 为什么要落盘而不只留在界面：这四格得在每次冷启、每次心跳重挂一次——
+    /// 苹果没承诺 `ManagedSettingsStore` 的写能活过设备重启，而"到点没锁"这类账
+    /// 最怕的就是只记了一次意图、系统侧其实早就空了。落在这里，扩展侧也读得到同一份。
+    public var hardening: HardeningWriter.Options?
+    /// 上一次**被系统回读确认过**的四格组合串。只在意图串 ≠ 这串时才动 store——
+    /// 落盾那一轮的教训就是别把"每跳重撞 daemon"写进心跳（@MainActor 上表现为启动很卡）。
+    public var hardeningAppliedSignature: String?
     /// 系统调用我们盾牌模板的次数（自装机起累计，跨轮不清）。
     ///
     /// 为什么必须有它：`shieldReadbackApps` 那把尺子是**我们自己挑的验法**，

@@ -59,6 +59,10 @@ struct HomeView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Space.s4) {
                     NavigationLink("设置系统守护与选择应用") { SetupView().environmentObject(model) }
+                    // 严格模式单独一条，不塞进引导：引导是"一次走完"，这四格是"随时会回来拨"。
+                    NavigationLink("严格模式（防卸载 / 防装 / 锁时间 / 锁账户）") {
+                        HardeningView().environmentObject(model)
+                    }
                     // 其余几段已经搬回首页了，这一屏只留"要去做的那件事"，不再重复读数。
                     footer
                 }.padding().readableColumn()
@@ -221,6 +225,11 @@ struct HomeView: View {
                 .font(.system(size: Theme.Text.caption))
                 .foregroundStyle(Theme.Palette.inkFaint)
                 .fixedSize(horizontal: false, vertical: true)
+            // 严格模式在首页也要看得见：它答对题不会自动放开，家长必须有一眼确认"到底开没开"的地方。
+            Text(model.state.hardening.map { "严格模式：" + $0.signature }
+                     ?? "严格模式：四格全关")
+                .font(.system(size: Theme.Text.caption))
+                .foregroundStyle(Theme.Palette.inkFaint)
         }
         .card()
     }

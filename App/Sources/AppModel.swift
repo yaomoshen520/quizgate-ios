@@ -58,6 +58,12 @@ final class AppModel: ObservableObject {
     /// 队列里还压着几条 + 心跳成功过没有。**推不出「上次尝试失败了」**——
     /// 那种情况 iOS 没有落盘的记号，所以宁可不说，也不编一个"没发出去"的理由。
     @Published var channelNote = "还没试过上报"
+    /// 严格模式那一屏要显示的读数。写的是**系统回读**而不是家长拨了什么——
+    /// 这四格最怕的就是界面显示"已开启"而 daemon 侧根本没收（盾牌已经栽过一次）。
+    @Published var hardeningNote = "还没向系统写过严格模式"
+    /// 向系统写过严格模式的次数。界面要显示它：没有这格，"写了没生效"和"根本没写"
+    /// 在屏幕上长得一模一样。
+    @Published var hardeningTicks = 0
     /// 页脚那一行该不该换成注意色。判据是"队列里还压着东西"，不是去读那句人话的开头。
     @Published var channelBacklogged = false
 
@@ -455,6 +461,46 @@ final class AppModel: ObservableObject {
                         detail: "主App侧已批准，扩展侧记的是「\(extensionSays)」——落盾改用两侧并集，不再被这一格单独否决")
     }
 
+    /// 家长在「严格模式」面板上拨完就调这里。**先记账再动手**：意图落盘了才写 store，
+    /// 万一这一跳没写进去，下次冷启/心跳看到"意图串 ≠ 已确认串"还会补上。
+    func applyHardening(_ options: HardeningWriter.Options) {
+        state.hardening = options
+        guard options.signature != state.hardeningAppliedSignature || options.isOff else {
+            hardeningNote = "四格没变，这一跳不动 store"
+            return
+        }
+        if options.isOff {
+            HardeningWriter.release()
+            state.hardeningAppliedSignature = options.signature
+            persist()
+            hardeningNote = "已放开：四格全部写 nil，卸载与时间设置恢复可改"
+            return
+        }
+        let confirmed = HardeningWriter.apply(options)
+        hardeningTicks += 1
+        if confirmed {
+            state.hardeningAppliedSignature = options.signature
+        } else {
+            state.recordFault("严格模式未被系统确认：" + options.signature)
+        }
+        persist()
+        hardeningNote = confirmed
+            ? "系统已收下这四格（" + options.signature + "）"
+            : "写了但系统没回读回来（" + options.signature + "）——侧载通道那一格，见盾牌同款症状"
+    }
+
+    /// 心跳/冷启重挂：只在"意图 ≠ 已确认"时动手，绝不每跳撞 daemon。
+    func reapplyHardeningIfNeeded() {
+        guard let options = state.hardening, !options.isOff,
+              options.signature != state.hardeningAppliedSignature else { return }
+        let confirmed = HardeningWriter.apply(options)
+        hardeningTicks += 1
+        if confirmed {
+            state.hardeningAppliedSignature = options.signature
+            persist()
+        }
+    }
+
     /// 家长在孩子这台机器上选完 App 之后调。
     /// 选完必须立刻重配监控，否则系统不知道要盯哪些 App。
     func saveSelection() {
@@ -617,6 +663,9 @@ final class AppModel: ObservableObject {
             }
             state.lastSyncAtMs = state.nowMs()
             reconcileShield()
+            // 严格模式跟着心跳补挂，但只在"意图 ≠ 已确认"时才真动 store：
+            // 苹果没承诺这四格活得过重启，而每跳都撞一次 daemon 就是我们刚修掉的那个病。
+            reapplyHardeningIfNeeded()
             persist()
             promptForShield()
             logHeartbeat(reply.ruleChanged)
