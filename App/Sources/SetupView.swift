@@ -79,8 +79,7 @@ struct SetupView: View {
         HStack(spacing: Theme.Space.s3) {
             Button("稍后设置") { step += 1 }
                 .frame(maxWidth: .infinity, minHeight: Theme.Metric.controlHeight)
-                .buttonStyle(PlainButtonStyle())
-                .foregroundStyle(Theme.Palette.inkSoft)
+                .buttonStyle(SecondaryButtonStyle())
             Button { step += 1 } label: {
                 Text("下一步")
                     .frame(maxWidth: .infinity, minHeight: Theme.Metric.controlHeight)
@@ -306,6 +305,21 @@ struct PrimaryButtonStyle: ButtonStyle {
         if disabled { return AnyShapeStyle(Theme.Palette.brand300) }
         if pressed { return AnyShapeStyle(Theme.Palette.brand600) }
         return AnyShapeStyle(Theme.primaryButton)
+    }
+}
+
+/// 次级按钮。Android 侧没有独立档，这里全部取现成令牌：`brand_100` 底 + `brand_700` 字
+/// + `radius_control`，不引入新颜色。它存在的唯一理由是让"一屏只有一颗主行动"能落地。
+struct SecondaryButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: Theme.Text.control, weight: .bold))
+            .foregroundStyle(Theme.Palette.brand700)
+            .background(
+                RoundedRectangle(cornerRadius: Theme.Radius.control)
+                    .fill(configuration.isPressed ? Theme.Palette.brand200 : Theme.Palette.brand100)
+            )
+            .contentShape(Rectangle())
     }
 }
 

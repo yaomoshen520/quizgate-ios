@@ -20,6 +20,10 @@ final class AppModel: ObservableObject {
     @Published var answeredCorrect = false
     @Published var completedQuestions = 0
     @Published var roundTotal = 1
+    /// 孩子这一题点的是哪一项。协议里**没有**"正确项下标"这个字段（防抄），
+    /// 所以答完之后界面只能标"你点的这项是对/错"，标不出"正确答案是哪项"——
+    /// 这一格存在的意义就是让那一项能被点亮，别把它当成答案提示。
+    @Published var pickedIndex: Int?
     private var localAnswer: Int?
     private var quizTrace = ""
     private var loadingQuestion = false
@@ -739,6 +743,7 @@ final class AppModel: ObservableObject {
                            + " kp=" + reply.question.knowledgePoint,
                        nowMs: state.nowMs())
         localAnswer = nil
+        pickedIndex = nil
         banner = nil
         question = reply.question
         explanation = nil
@@ -761,6 +766,7 @@ final class AppModel: ObservableObject {
 
     func submitAnswer(index: Int) async {
         guard let question, question.type != .subjective, question.options.indices.contains(index) else { return }
+        pickedIndex = index
         var request = Quizgate_AnswerRequest()
         request.questionID = question.questionID
         request.selectedIndex = Int32(index)

@@ -90,7 +90,37 @@ struct QuizView: View {
     private func content(_ question: Quizgate_Question) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.s4) {
-                Text("第 \(model.completedQuestions + 1) / \(model.roundTotal) 题").font(.headline)
+                // 顶部一枚状态胶囊：这一屏**为什么存在**，孩子一眼要看到。
+                // 句式跟拦截屏同一族（契约 §8 的「锁定中，剩余…」），别在这里再编第三种说法。
+                HStack(spacing: Theme.Space.s2) {
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: Theme.Text.caption))
+                        .foregroundStyle(Theme.Palette.brand600)
+                    Text("锁定中 · 答对 \(max(1, model.roundTotal - model.completedQuestions)) 题就放行")
+                        .font(.system(size: Theme.Text.label))
+                        .foregroundStyle(Theme.Palette.brand700)
+                    Spacer(minLength: Theme.Space.s2)
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: Theme.Text.icon))
+                            .foregroundStyle(Theme.Palette.inkFaint)
+                    }
+                    .frame(width: Theme.Metric.controlHeight, height: Theme.Metric.controlHeight)
+                    .accessibilityLabel("关闭")
+                }
+                // 分段进度：答到第几题不用数，看填了几段。段数取本轮题数、上限 5，
+                // 再多就会挤成一排虚线，反而读不出"进度"这件事。
+                HStack(spacing: Theme.Space.s2) {
+                    ForEach(0..<max(1, min(model.roundTotal, 5)), id: \.self) { step in
+                        Capsule()
+                            .fill(step < model.completedQuestions
+                                  ? Theme.Palette.brand500 : Theme.Palette.surfaceSunken)
+                            .frame(height: Theme.Metric.progressHeight)
+                    }
+                }
+                .accessibilityHidden(true)
                 HStack {
                     // 三枚标签在窄屏上会挤到「关闭」那颗按钮 off-screen，所以标签可截断、
                     // 按钮不可压缩：知识点名字长是常态，关闭入口消失了孩子就退不出这一屏。
@@ -105,27 +135,23 @@ struct QuizView: View {
                                    alignment: .leading)
                     }
                     Spacer(minLength: Theme.Space.s2)
-                    Button {
-                        dismiss()
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: Theme.Text.icon))
-                            .foregroundStyle(Theme.Palette.inkFaint)
-                    }
-                    .frame(width: Theme.Metric.controlHeight, height: Theme.Metric.controlHeight)
                 }
 
+                // 题干进 hero 卡：这一屏孩子唯一要读的就是它，压在页面底色上会和选项抢层级。
                 Text(question.stem)
                     .font(.system(size: Theme.Text.stem, weight: .bold))
                     .foregroundStyle(Theme.Palette.ink)
                     .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .heroCard()
 
                 if question.type == .subjective {
                     subjectiveInput
                 } else {
                     LazyVGrid(columns: optionColumns, alignment: .leading, spacing: Theme.Space.s4) {
                         ForEach(Array(question.options.enumerated()), id: \.offset) { index, option in
-                            OptionButton(text: option, chosen: model.explanation != nil) {
+                            OptionButton(letter: Self.letters[min(index, Self.letters.count - 1)],
+                                         text: option, state: optionState(index)) {
                                 Task { await model.submitAnswer(index: index) }
                             }
                             .disabled(model.busy || model.explanation != nil)
@@ -187,7 +213,7 @@ struct QuizView: View {
                 .font(.system(size: Theme.Text.successIcon))
                 .foregroundStyle(Theme.Palette.ok)
             Text(Theme.Copy.quizSuccessTitle)
-                .font(.system(size: Theme.Text.hero, weight: .heavy))
+                .font(.system(size: Theme.Text.hero, weight: .bold))
                 .foregroundStyle(Theme.Palette.ink)
             Text("这一轮重新开始计时，去玩吧")
                 .font(.system(size: Theme.Text.body))
@@ -210,13 +236,15 @@ struct QuizView: View {
                     }
                 }
             }
+            // 一屏只留一颗主行动。「继续」是出口，「放大看勋章」是可选的成就感入口，
+            // 两颗都用主按钮的渐变，孩子就分不清哪颗是该点的。
             Button {
                 showEnlarge = true
             } label: {
                 Text("放大看勋章")
                     .frame(maxWidth: .infinity, minHeight: Theme.Metric.controlHeight)
             }
-            .buttonStyle(PrimaryButtonStyle())
+            .buttonStyle(SecondaryButtonStyle())
             Button {
                 model.question = nil
                 dismiss()
@@ -232,10 +260,21 @@ struct QuizView: View {
         .frame(maxWidth: Theme.Layout.successColumnWidth)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(
-            LinearGradient(colors: [.white, Theme.Palette.successWash],
+            LinearGradient(colors: [Theme.Palette.card, Theme.Palette.successWash],
                            startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea()
         )
+    }
+
+    /// 选项前缀用字母，不让孩子用"第几个"来记答案。
+    private static let letters = ["A", "B", "C", "D", "E", "F"]
+
+    /// 提交之后只标**孩子点的那一项**对还是错。
+    /// 协议里没有"正确项下标"这个字段，所以这里**不许**把正确项点亮——
+    /// 那等于把答案下发到客户端，"防抄"这一格就白设了。
+    private func optionState(_ index: Int) -> OptionState {
+        guard model.explanation != nil, index == model.pickedIndex else { return .idle }
+        return model.answeredCorrect ? .right : .wrong
     }
 
     private func label(_ subject: Quizgate_Subject) -> String {
@@ -264,27 +303,83 @@ struct Chip: View {
     }
 }
 
+/// 选项的三种状态。没有"正确项"这一档——见 QuizView.optionState 的注释。
+enum OptionState { case idle, right, wrong }
+
 struct OptionButton: View {
+    let letter: String
     let text: String
-    let chosen: Bool
+    let state: OptionState
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Text(text)
-                .font(.system(size: Theme.Text.option))
-                .foregroundStyle(Theme.Palette.ink)
-                .frame(maxWidth: .infinity, minHeight: Theme.Metric.controlHeight, alignment: .leading)
-                .padding(.horizontal, Theme.Space.s4)
-                .background(chosen ? Theme.Palette.optionPressed : Theme.Palette.card)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control))
-                .overlay(
-                    RoundedRectangle(cornerRadius: Theme.Radius.control)
-                        .strokeBorder(chosen ? Theme.Palette.brand300 : Theme.Palette.optionStroke,
-                                      lineWidth: 1)
-                )
-                .contentShape(Rectangle())
+            HStack(spacing: Theme.Space.s3) {
+                Text(mark)
+                    .font(.system(size: Theme.Text.label, weight: .bold))
+                    .foregroundStyle(markInk)
+                    .frame(width: Theme.Metric.stepBadge, height: Theme.Metric.stepBadge)
+                    .background(markBack)
+                    .clipShape(Circle())
+                Text(text)
+                    .font(.system(size: Theme.Text.option))
+                    .foregroundStyle(state == .wrong ? Theme.Palette.inkSoft : Theme.Palette.ink)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, minHeight: Theme.Metric.controlHeight, alignment: .leading)
+            .padding(.horizontal, Theme.Space.s4)
+            .background(surface)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control))
+            .overlay(
+                // 有结论的那一项描边加粗到 2pt：孩子扫一眼就知道自己刚点了哪个，
+                // 不用靠颜色区分（色弱孩子占这一屏的全部受众里不可忽略的一小撮）。
+                RoundedRectangle(cornerRadius: Theme.Radius.control)
+                    .strokeBorder(stroke, lineWidth: state == .idle ? 1 : 2)
+            )
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("\(letter) \(text)")
+    }
+
+    private var mark: String {
+        switch state {
+        case .idle: return letter
+        case .right: return "✓"
+        case .wrong: return "✕"
+        }
+    }
+
+    private var markInk: Color {
+        switch state {
+        case .idle: return Theme.Palette.brand700
+        case .right: return Theme.Palette.ok
+        case .wrong: return Theme.Palette.danger
+        }
+    }
+
+    private var markBack: Color {
+        switch state {
+        case .idle: return Theme.Palette.brand100
+        case .right: return Theme.Palette.okBg
+        case .wrong: return Theme.Palette.dangerBg
+        }
+    }
+
+    private var surface: Color {
+        switch state {
+        case .idle: return Theme.Palette.card
+        case .right: return Theme.Palette.okBg
+        case .wrong: return Theme.Palette.dangerBg
+        }
+    }
+
+    private var stroke: Color {
+        switch state {
+        case .idle: return Theme.Palette.optionStroke
+        case .right: return Theme.Palette.okStroke
+        case .wrong: return Theme.Palette.dangerStroke
+        }
     }
 }
