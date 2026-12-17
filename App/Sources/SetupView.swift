@@ -92,7 +92,7 @@ struct SetupView: View {
     private var introCard: some View {
         VStack(alignment: .leading, spacing: Theme.Space.s4) {
             StepTitle(index: 1, text: "这台设备要怎么管", done: true)
-            Text("到时间之后，被选中的 App 会被系统挡住；孩子答对一道题才放行。")
+            Text("到时间之后，这台设备上的 App 会被系统挡住；孩子答对一道题才放行。")
                 .font(.system(size: Theme.Text.body))
                 .foregroundStyle(Theme.Palette.inkSoft)
             Text("每天多长时间、哪些 App 归管，都在家长后台远程改，不用再来这台手机上做一次。")
@@ -135,10 +135,11 @@ struct SetupView: View {
     private var selectionCard: some View {
         VStack(alignment: .leading, spacing: Theme.Space.s4) {
             StepTitle(index: 3, text: "选出要管的 App", done: model.state.selectionData != nil)
-            Text("只有选中的 App 会被挡住，其余照常打开。电话等系统应用不受限制。")
+            Text("到点以后，这台设备上的 App 会被系统一并挡住；答对一道题就自动解除。")
                 .font(.system(size: Theme.Text.body))
                 .foregroundStyle(Theme.Palette.inkSoft)
-            Text("一旦使用时长达到限制，选中的 App 就会被锁定。")
+            Text("这里选的是家长要管的那批 App。当前这台机器上系统只认「全锁」这一种写法，"
+                 + "所以清单先按家长的选择记账，等侧载通道能逐颗锁的时候再跟着收窄。")
                 .font(.system(size: Theme.Text.label))
                 .foregroundStyle(Theme.Palette.inkSoft)
             Button {

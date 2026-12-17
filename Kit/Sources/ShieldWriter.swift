@@ -8,10 +8,15 @@ import ManagedSettings
 /// ManagedSettingsStore 没有进程亲和性：主 App 落的盾，extension 里 new 一个同名
 /// 默认 store 就能解。所以不需要跨进程传屏蔽状态，只需要跨进程传「该不该屏蔽」的决策。
 ///
-/// 语义只有一条：**选中的 App 就是要锁的 App**。到点把这份清单原样写进盾牌，
-/// 答对之后清掉。12-17 之前的"白名单档（放行选中的、其余全拦）"和"具名 store 档"
-/// 两枚拨杆都已删除 —— 那两档在真机上回读同样是 nil，从没被系统收过一次，
-/// 留着只会让家长在同一屏上面对三个改变含义的开关。
+/// 语义到 12-18 改了一次：**到点全锁**（`applicationCategories = .all(except: [])`），
+/// 选中的清单仍然顺手写进 `applications`，但它不再是生效判据。
+/// 换口径的依据是这台机上的读数，不是推测：Redis 现存 123 条落盾回读**全部**是 nil，
+/// 其中 59 条只写了 1 个令牌，另有 12-16 那一轮 `.all` 是唯一看见"图标真的暗了"的写法。
+/// 也就是说"选谁锁谁"这条路我们从未跑通过，而它恰好又是家长勾"所有 App 与类别"时
+/// 想要的那件事，所以先按能给结果的那一格落盾。答对之后清掉。
+///
+/// 全锁不会把孩子端自己锁死：苹果在 `applicationCategories` 那页明写
+/// "Your app is exempt from .all."——这一条是文档原文，不是我们观察出来的。
 public enum ShieldWriter {
 
     /// 每次动手都**新造一个 store 实例**，不复用单例。
@@ -57,31 +62,34 @@ public enum ShieldWriter {
         let appCount = selection.applicationTokens.count
         let catCount = selection.categoryTokens.count
         let webCount = selection.webDomainTokens.count
-        // 只有分类令牌时这一版落不下盾：`.specific(分类令牌)` 在这台机上实测被系统拒收
-        // （回读 nil），而它和 App 令牌是同一次写下去的——留着它就永远分不清
-        // "App 令牌不被收"还是"被同一笔里的分类令牌带崩了"。选择器是
-        // includeEntireCategory: true，家长即使整类勾选，类里那些 App 令牌也会一并吐出来，
-        // 所以正常路径不会走到这一格；真走到了要报出来，不能悄悄写个 nil 当成功。
-        guard appCount + webCount > 0 else {
-            DiagLog.record("shield", "落盾跳过：选出来的只有分类令牌 cats=" + String(catCount)
-                                   + "，这一版不按分类落盾", level: .error)
-            return .noTokens
-        }
-        // 没有令牌的那一格写 nil，不写空集合：空集合是对系统说"这一类我要屏蔽 0 个"，
-        // 而按苹果语义那就是不屏蔽。2026-12-16 家长全选"所有 App 与类别"时 applicationTokens
-        // 是空的，我们照写空集，结果库里报已落盾、屏幕上图标一个都没暗。
-        //
-        // 次序照能锁住的同类来：**先把策略格清空，再写要拦的那一格**。
-        // focus-trollstore 的 `applyShield` 是 `applications = nil` 之后才写 `applicationCategories`；
-        // kingstinct 的 `updateBlockInternal` 也在 else 分支里才把策略格置 nil。
-        // 我们以前是 `applications = 令牌` 紧跟一句 `applicationCategories = nil`——
-        // 万一 daemon 把每一次 set 当成整段 shield 的替换，那这一下就把刚写的令牌抹了，
-        // 而我们恰好又只在这之后才回读，读到的 nil 就成了自己造的假阴性。
+        // 只有分类令牌时也**必须落盾**。上一版在这里 return .noTokens，理由是
+        // "`.specific(分类令牌)` 实测被拒收，别写"。可 12-16 那轮家长勾的就是"所有 App 与类别"，
+        // 选择器吐出来的正是 appCount=0 / catCount>0 这一格——于是家长把整机勾满，
+        // 屏幕上一个 App 都没拦，而库里报的是"跳过"。那是 fail-open，比拦错更坏。
+        // 这一版的生效判据已经挪到下面的策略格（.all 不需要任何令牌），所以这里没有理由不动手。
+        // 苹果对这两格各写了一句硬上限（ManagedSettings > ShieldSettings）：
+        //   applications → "Your app can shield up to 50 application tokens at once."
+        //   webDomains   → 同样 50 个。
+        // 超限以后系统怎么处置这次写，苹果没说，所以先把写法收进它承诺的范围内。
+        // **但这条不是本轮根因**：Redis 里 123 次落盾回读全是 nil，其中 59 次只写了 1 个令牌，
+        // 远低于上限也照样读不回来。截断只是把"超不超上限"这一格从变量里摘掉。
+        let appTokens = Set(selection.applicationTokens.prefix(50))
+        let webTokens = Set(selection.webDomainTokens.prefix(50))
+        // 次序回到唯一那份在产线锁得住的实现上：kingstinct 的 `updateBlockInternal`
+        // 是先 `applications = 令牌`、**最后**才动策略格。上一版把它倒过来（先清策略格），
+        // 理由是我猜"daemon 可能把每次 set 当成整段 shield 的替换"——那份实现把 nil 放在最后
+        // 却照样锁得住，正好把这条猜测否证了，所以这里不再留只有我们自己有的变量。
         let store = freshStore()
-        store.shield.applicationCategories = nil
-        store.shield.webDomainCategories = nil
-        store.shield.applications = appCount == 0 ? nil : selection.applicationTokens
-        store.shield.webDomains = webCount == 0 ? nil : selection.webDomainTokens
+        store.shield.applications = appTokens.isEmpty ? nil : appTokens
+        store.shield.webDomains = webTokens.isEmpty ? nil : webTokens
+        // 这一格才是这一版真正指望它拦住的形状。三条凭据摞在一起：
+        //   1) `.all(except: [])` 是这台机上**唯一被看见"图标真的暗了"**的写法（12-16 探针）；
+        //   2) 带令牌的写 123/123 回读 nil，一次都没成过，跟令牌个数无关；
+        //   3) 苹果在 applicationCategories 那页明写 **"Your app is exempt from .all."**
+        //      ⇒ 全锁不会把孩子端自己一起锁死，答完题能回来，闭环不断。
+        // 产品语义因此从"选谁锁谁"变成"到点全锁"：这正是家长勾"所有 App 与类别"时
+        // 想要的那件事，也是这台机器目前唯一给得出结果的那件事。
+        store.shield.applicationCategories = .all(except: [])
         // 写后回读：读的是**同一个实例**（换实例读会读到另一段会话，那不是验法那是新变量）。
         // 但要注意这把尺子的分量：两个能真拦住 App 的同类**全都没有回读这一步**，
         // 它们判生效用的是"屏幕上有没有出现盾牌"。所以回读对不上只证明"读不回来"，
@@ -99,19 +107,27 @@ public enum ShieldWriter {
         //   同实例 nil + 新实例 有值  → 是**我们这把尺子瞎**（读法错了），
         //                            那 `confirmed` 一直是假阴性，`shieldApplied` 也就一直记错。
         // 12-18 那轮 `apps=69 / 回读 -1 / shieldDraw=0` 正好卡在这两种解释分不开的位置上。
-        let crossApps = freshStore().shield.applications?.count ?? -1
-        // 确认条件跟着写进去的内容走：只写了域名时回读 apps 本来就该是 0，
-        // 那时候能证明 daemon 认了的是域名那一格。
-        let confirmed = appCount > 0 ? readApps == appCount : readWeb == webCount
-        let wrote = "落盾写入选择 apps=" + String(appCount) + " cats=" + String(catCount)
-            + "（分类不写） web=" + String(webCount) + " iec=" + String(selection.includeEntireCategory)
+        let again = freshStore()
+        let crossApps = again.shield.applications?.count ?? -1
+        let crossPolicy = again.shield.applicationCategories != nil
+        // 判生效的主尺子换到策略格：令牌那一格在这台机上从没被认过一次（123/123 nil），
+        // 继续拿它当唯一判据就等于永远记"没拦"。策略格还在 = 系统认了这次写；
+        // 令牌格万一哪天对上了，也算数（那正是我们想看见的新信息）。
+        let confirmed = keptPolicy || (!appTokens.isEmpty && readApps == appTokens.count)
+        let wrote = "落盾写入选择 apps=" + String(appTokens.count) + "/" + String(appCount)
+            + " cats=" + String(catCount) + " web=" + String(webTokens.count)
+            + " 策略=全部上盾 iec=" + String(selection.includeEntireCategory)
             + " 由=" + from + " 代号来自=" + source
         let readback = "写后回读系统盾 apps=" + String(readApps) + " web=" + String(readWeb)
             + " 策略格=" + (keptPolicy ? "还在" : "nil")
-            + " 换实例再读=" + String(crossApps)
+            + " 换实例再读=" + String(crossApps) + " 换实例策略格=" + (crossPolicy ? "还在" : "nil")
         DiagLog.record("shield", wrote, level: .warn)
-        DiagLog.record("shield", readback, level: .warn)
-        return .applied(wroteApps: appCount, readBackApps: readApps, confirmed: confirmed)
+        DiagLog.record("shield", readback, level: confirmed ? .info : .warn)
+        if appCount > appTokens.count || webCount > webTokens.count {
+            DiagLog.record("shield", "令牌超出苹果上限已截到50个 原选App=" + String(appCount)
+                                   + " 原选域名=" + String(webCount), level: .warn)
+        }
+        return .applied(wroteApps: appTokens.count, readBackApps: readApps, confirmed: confirmed)
     }
 
     /// 解盾。清一格没写过的 store 没有任何副作用，所以四格一起清干净。
