@@ -1,6 +1,7 @@
 import Combine
 import FamilyControls
 import Foundation
+import Network
 import QuizGateKit
 import SwiftUI
 import UIKit
@@ -84,6 +85,10 @@ final class AppModel: ObservableObject {
     private var heartbeatTask: Task<Void, Never>?
     private var signal: DarwinSignal?
     private var activeToken: NSObjectProtocol?
+    /// 常驻一枚，不是每次用完就扔：`NWPathMonitor` 的初值要等第一次回调才有，
+    /// 建了就读会把"还没测到"当成"不通"。
+    private var pathMonitor: NWPathMonitor?
+    private var pathSatisfied = false
 
     /// 上一次已经写进诊断日志的那个决策形态。
     /// 只用来把「30 秒一次的心跳」压成「状态变了才记一行」，所以刻意不落盘。
@@ -157,6 +162,8 @@ final class AppModel: ObservableObject {
         heartbeatTask = nil
         signal?.stop()
         signal = nil
+        pathMonitor?.cancel()
+        pathMonitor = nil
         if let activeToken { NotificationCenter.default.removeObserver(activeToken) }
         activeToken = nil
     }
@@ -227,6 +234,39 @@ final class AppModel: ObservableObject {
             forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
         ) { [weak self] _ in
             Task { @MainActor in self?.resumeFromForeground() }
+        }
+        // 第二枚闸：弹窗点"允许"的那一瞬间**不会有任何通知发给本进程**。
+        // 同类项目真机解法（yamibo-app #87→PR #90、SipSdk #8）都是监听路径翻转，
+        // 在"从不通变成通"那一跳补发一次——只靠固定间隔重试会全部落在弹窗还挂着的窗口里，
+        // 那正是我们上一版"改了还是没网"的原因。
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { [weak self] path in
+            Task { @MainActor in self?.networkPathChanged(path) }
+        }
+        monitor.start(queue: DispatchQueue(label: "com.quizgate.ios.path"))
+        pathMonitor = monitor
+    }
+
+    /// 只在**翻转**那一跳补发。`NWPathMonitor` 在任何属性变化时都会回调，
+    /// 无条件补发等于把 30 秒心跳变成风暴。
+    private func networkPathChanged(_ path: NWPath) {
+        let satisfied = path.status == .satisfied
+        let flipped = satisfied && !pathSatisfied
+        pathSatisfied = satisfied
+        if !satisfied {
+            // 系统把这条路径挡住的原因里，denied 三枚正是"网络权限还没给/只给了 WLAN"。
+            // 不说清这一句，家长看到的就只是"网络失败"，而那是我们界面上最没用的一句话。
+            switch path.unsatisfiedReason {
+            case .cellularDenied, .wifiDenied:
+                banner = "系统在等「允许使用无线数据」，请在弹窗里选 WLAN 与蜂窝网络"
+            default: break
+            }
+            return
+        }
+        guard flipped else { return }
+        Task {
+            if state.deviceToken == nil { await enrollIfNeeded() }
+            await heartbeat()
         }
     }
 
