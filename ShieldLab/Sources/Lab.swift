@@ -1,0 +1,139 @@
+import FamilyControls
+import Foundation
+import ManagedSettings
+
+/// demo 的全部真实动作都在这一个文件里。
+///
+/// 刻意**只用我们已经从自家产物符号表里证实存在的 API**
+/// （`ManagedSettingsStore()`、`shield.applications` 读写、`shield.applicationCategories` 写、
+/// `ActivityCategoryPolicy.all(except:)`）。任何没证实的成员名一律不写进这一版——
+/// 今晚已经为"猜 SDK 名字"烧掉三轮真机构建，这里再猜一次就是拿排队时间赌。
+enum Lab {
+
+    static let suiteName = "group.com.quizgate.lab"
+
+    static var defaults: UserDefaults? { UserDefaults(suiteName: suiteName) }
+
+    /// App Group 的偏好必须按 suite 名同步，用 `kCFPreferencesCurrentApplication` 等于什么都没做，
+    /// 表现就是"扩展说没配过 App"。这条是主 App 那边踩过的同一个坑。
+    static func sync() {
+        CFPreferencesAppSynchronize(suiteName as CFString)
+        defaults?.synchronize()
+    }
+
+    static func save(_ selection: FamilyActivitySelection) {
+        guard let d = defaults, let data = try? JSONEncoder().encode(selection) else { return }
+        d.set(data, forKey: "selection")
+        sync()
+    }
+
+    static func load() -> FamilyActivitySelection? {
+        sync()
+        guard let data = defaults?.data(forKey: "selection") else { return nil }
+        return try? JSONDecoder().decode(FamilyActivitySelection.self, from: data)
+    }
+
+    struct Outcome {
+        let variant: String
+        let wroteApps: Int
+        let readBackApps: Int
+        let policyKept: Bool
+        var line: String {
+            // 纯 String 拼接：插值链在 -O 下会被折叠，事后没法离线确认这行真编进了包。
+            "[" + variant + "] 写入 " + String(wroteApps)
+                + " / 回读 " + String(readBackApps)
+                + " / 策略格 " + (policyKept ? "在" : "nil")
+        }
+    }
+
+    /// 每个变体：写 → 立刻回读 → 追加到共享日志（扩展写的也进同一份日志，
+    /// 这样主 App 被杀掉再打开还看得见"到点那一刻到底写了什么"）。
+    static func apply(_ variant: String, selection: FamilyActivitySelection) -> Outcome {
+        let store = ManagedSettingsStore()
+        let all = selection.applicationTokens
+        // 用 Set(…) 从切片推元素类型，绝不手写 `ApplicationToken`——
+        // FamilyControls 与 ManagedSettings 两边都有同名符号，写死名字要么歧义报错，
+        // 要么挑错那一个（今晚这类"手写不透明类型名"已经红过两轮）。
+        let one = Set(all.prefix(1))
+
+        store.shield.applications = nil
+        store.shield.applicationCategories = nil
+        store.shield.webDomains = nil
+
+        switch variant {
+        case "V1 一颗App":
+            store.shield.applications = one.isEmpty ? nil : one
+        case "V2 全部选中App":
+            store.shield.applications = all.isEmpty ? nil : all
+        case "V3 全拦不留名单":
+            store.shield.applicationCategories = .all(except: [])
+        case "V4 全拦但留一颗":
+            store.shield.applicationCategories = .all(except: one)
+        case "V5 两格一起写":
+            store.shield.applications = all.isEmpty ? nil : all
+            store.shield.applicationCategories = .all(except: [])
+#if LAB_V6
+        // 12-17 从 196 上晷的落盘文件里读到的形状：
+        //   shield.applications = []（空）+ applicationCategories.categories = [DH1001…AllAppsAndCategories]
+        // 也就是说它锁的是**类别枚举**，一个 App 代号都没引用——这正是"它写得进、我们写不进"的差别所在。
+        // 这两格关在编译开关里，理由不是保守：`ActivityCategory` 的 case 名和 `specific(_:)` 的签名
+        // 我**都没有一手凭据**（本机没 SDK，两家参照物都只能读二进制），
+        // 今晚已经为"猜 SDK 名字"烧掉三轮真机构建。默认不编译，V1–V5 不受连累；
+        // 真编不过，红的是这两行，annotation 会把可用成员名直接打出来，下一轮就有的抄。
+        case "V6 按类别锁不引用代号":
+            store.shield.applicationCategories = .specific([.games, .socialNetworking, .entertainment])
+        // V7 才是产品要的那一格：类别由用户在选 App 页里勾的类别决定，不是写死的三枚。
+        // 它和 V6 分开是因为两者回答不同问题——V6 验"系统收不收类别这格"，V7 验"收不收我们自己产生的类别"。
+        case "V7 按已选类别锁":
+            let cats = selection.categoryTokens
+            store.shield.applicationCategories = cats.isEmpty ? nil : .specific(cats)
+#endif
+        default:
+            break
+        }
+
+        let outcome = Outcome(variant: variant,
+                              wroteApps: variant.contains("App") ? (variant == "V5 两格一起写" ? all.count : one.count) : 0,
+                              readBackApps: store.shield.applications?.count ?? -1,
+                              policyKept: store.shield.applicationCategories != nil)
+        record(outcome.line)
+        return outcome
+    }
+
+    /// 到点自动落盾用哪一格写法，由屏幕上的选择决定、存在共享格里：
+    /// 扩展进程只能读到已选 App，读不到主 App 的 @State，没有这一格就永远只能测 V2（引用代号那一格），
+    /// 而我们要比的恰恰是"代号格写不进"和"类别格写得进"在**同一条自动路径**上各是什么结果。
+    static func setAutoVariant(_ variant: String) {
+        defaults?.set(variant, forKey: "autoVariant")
+        sync()
+    }
+
+    static func autoVariant() -> String {
+        sync()
+        return defaults?.string(forKey: "autoVariant") ?? "V2 全部选中App"
+    }
+
+    static func clear() {
+        let store = ManagedSettingsStore()
+        store.shield.applications = nil
+        store.shield.applicationCategories = nil
+        store.shield.webDomains = nil
+        record("已清除全部盾牌")
+    }
+
+    // 日志走 App Group，不走进程内数组：主 App 到点常常已经被系统划掉了。
+    static func record(_ line: String) {
+        let stamp = ISO8601DateFormatter().string(from: Date())
+        let entry = stamp + "  " + line
+        var lines = (defaults?.stringArray(forKey: "log") ?? [])
+        lines.append(entry)
+        if lines.count > 60 { lines.removeFirst(lines.count - 60) }
+        defaults?.set(lines, forKey: "log")
+        sync()
+    }
+
+    static func log() -> [String] {
+        sync()
+        return defaults?.stringArray(forKey: "log") ?? []
+    }
+}

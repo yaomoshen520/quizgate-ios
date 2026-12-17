@@ -3,6 +3,11 @@ name: ios
 on:
   push:
     branches: [main, feature/nov20-ios]
+    # 关键一条：demo 的提交不能把主工程这 5 张 mac 票也拉进同一个队列。
+    # 槽位是抽奖，八张票抢同一个池子等于把自己那条腿饿死——lab 的改动不需要重出主包。
+    paths-ignore:
+      - 'ShieldLab/**'
+      - '.github/workflows/shieldlab.yml'
   pull_request:
   workflow_dispatch:
 

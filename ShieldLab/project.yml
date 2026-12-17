@@ -1,0 +1,69 @@
+name: ShieldLab
+
+options:
+  bundleIdPrefix: com.quizgate.lab
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    CODE_SIGN_STYLE: Manual
+    DEVELOPMENT_TEAM: ""
+    # 和主 App 刻意分开：同一格 suite 会让 demo 和 QuizGate 互相盖状态，读出来的东西说不清是谁写的。
+    LAB_APP_GROUP: group.com.quizgate.lab
+
+targets:
+
+  ShieldLab:
+    type: application
+    platform: iOS
+    # 所有 path 都是相对**这份 spec 所在的目录**解析的（xcodegen 的基准目录就是 spec 的目录），
+    # 所以这里写 Sources/ 而不是 ShieldLab/Sources/。写错的症状很阴：不报错，只是产出空 target。
+    sources:
+      - path: Sources
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: ShieldLab
+        CFBundleShortVersionString: "1"
+        CFBundleVersion: "1"
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        LAB_APP_GROUP: $(LAB_APP_GROUP)
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.quizgate.lab
+        CODE_SIGN_ENTITLEMENTS: Lab.entitlements
+        TARGETED_DEVICE_FAMILY: "1"
+    dependencies:
+      - target: ShieldLabMonitor
+
+  # 到点自动落盾只有这一枚进程能做：主 App 被划掉之后它就没了，
+  # 所以这条活动的回调 + 落盾必须写在扩展里，正好也是要验的东西之一。
+  ShieldLabMonitor:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Monitor
+      # 共享逻辑直接编进扩展（demo 不做静态库：省一枚产物、省一遍 embed/runpath 的破事）。
+      # 这也顺带排掉一个今晚反复出现的干扰项——"主 App 与扩展各链一份 Kit"会不会带出不一致。
+      - path: Sources/Lab.swift
+    info:
+      path: Monitor/Info.plist
+      properties:
+        CFBundleDisplayName: ShieldLabMonitor
+        CFBundleShortVersionString: "1"
+        CFBundleVersion: "1"
+        LAB_APP_GROUP: $(LAB_APP_GROUP)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.deviceactivity.monitor-extension
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).Monitor
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.quizgate.lab.monitor
+        CODE_SIGN_ENTITLEMENTS: Monitor/Monitor.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES

@@ -1,0 +1,170 @@
+import DeviceActivity
+import FamilyControls
+import Foundation
+import SwiftUI
+
+@main
+struct LabApp: App {
+    var body: some Scene {
+        WindowGroup { ContentView() }
+    }
+}
+
+/// demo 只答一个问题：**勾上的 App 到点能不能被锁住**，以及"哪一格写法能被系统收下"。
+/// 没有界面设计、没有服务端、没有萌宠——屏幕上每一行都是读数。
+struct ContentView: View {
+
+    @State private var status = "还没授权"
+    @State private var selection = FamilyActivitySelection()
+    @State private var showPicker = false
+    @State private var lines: [String] = Lab.log()
+    @State private var armedNote = "定时没排"
+    @State private var autoVariant = Lab.autoVariant()
+
+    private static let variants: [String] = {
+        var list = ["V1 一颗App", "V2 全部选中App", "V3 全拦不留名单", "V4 全拦但留一颗", "V5 两格一起写"]
+#if LAB_V6
+        list.append("V6 按类别锁不引用代号")
+        list.append("V7 按已选类别锁")
+#endif
+        return list
+    }()
+    private static let activity = DeviceActivityName("lab.cycle")
+    private static let threshold = DeviceActivityEvent.Name("lab.t15")
+
+    var body: some View {
+        NavigationView {
+            List {
+                Section("1 授权") {
+                    Text(status)
+                    Button("申请屏幕使用时间授权") { askAuth() }
+                    Text("扩展侧授权状态由扩展自己写，这里看不到；到点后看下面的日志有没有\"" + autoVariant + "\"那行。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+
+                Section("2 选 App") {
+                    Button(selection.applicationTokens.isEmpty ? "去选择要管的 App" : "重新选择（已选 \(selection.applicationTokens.count) 颗）") {
+                        showPicker = true
+                    }
+                    Button("清除已选") {
+                        selection = FamilyActivitySelection()
+                        Lab.defaults?.removeObject(forKey: "selection")
+                        Lab.sync()
+                        Lab.record("手动清除已选 App")
+                        refresh()
+                    }
+                }
+
+                Section("3 手动逐个变体（写完 25 秒自动解除）") {
+                    ForEach(Self.variants, id: \.self) { name in
+                        Button(name) { fire(name) }
+                            .disabled(name.contains("App") && selection.applicationTokens.isEmpty)
+                            .disabled(name == "V7 按已选类别锁" && selection.categoryTokens.isEmpty)
+                    }
+                    Button("立刻解除全部盾牌") { Lab.clear(); refresh() }
+                }
+
+                Section("4 定时 15 分钟到点自动锁（主 App 被划掉也要成立）") {
+                    Picker("到点用哪一格写法", selection: $autoVariant) {
+                        ForEach(Self.variants, id: \.self) { Text($0).tag($0) }
+                    }
+                    .pickerStyle(.menu)
+                    .onChange(of: autoVariant) { next in
+                        Lab.setAutoVariant(next)
+                        Lab.record("定时落盾写法改为 " + next)
+                    }
+                    Button("排 15 分钟定时") { arm() }
+                    Button("停掉定时") {
+                        DeviceActivityCenter().stopMonitoring([Self.activity])
+                        Lab.record("手动停止定时")
+                        armedNote = "定时已停"
+                        refresh()
+                    }
+                    Text(armedNote)
+                }
+
+                Section("读数（这份日志在 App Group 里，扩展写的也在里面）") {
+                    ForEach(lines.reversed().prefix(40), id: \.self) { Text($0).font(.system(.caption, design: .monospaced)) }
+                    Button("刷新") { refresh() }
+                }
+            }
+            .navigationTitle("ShieldLab")
+            .onAppear(perform: refresh)
+            .familyActivityPicker(isPresented: $showPicker, selection: $selection)
+            .onChange(of: selection) { next in
+                Lab.save(next)
+                Lab.record("选完 App apps=" + String(next.applicationTokens.count)
+                           + " cats=" + String(next.categoryTokens.count)
+                           + " web=" + String(next.webDomainTokens.count))
+                refresh()
+            }
+        }
+    }
+
+    private func askAuth() {
+        Task {
+            do {
+                try await AuthorizationCenter.shared.requestAuthorization(for: .individual)
+                await MainActor.run {
+                    status = "本进程核实：" + String(describing: AuthorizationCenter.shared.authorizationStatus)
+                    Lab.record("主 App 申请授权 " + status)
+                }
+            } catch {
+                await MainActor.run {
+                    status = "申请失败：" + error.localizedDescription
+                    Lab.record("主 App 申请授权失败 " + error.localizedDescription)
+                }
+            }
+        }
+    }
+
+    private func fire(_ name: String) {
+        let outcome = Lab.apply(name, selection: selection)
+        lines = Lab.log()
+        Lab.record("手动 " + outcome.line + "（25 秒后自动解除）")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 25) {
+            Lab.clear()
+            lines = Lab.log()
+        }
+    }
+
+    private func arm() {
+        // 只勾了类别、没勾单 App 也要能排——V6/V7 这两格测的正是"不引用 App 代号"的写法。
+        guard !selection.applicationTokens.isEmpty || !selection.categoryTokens.isEmpty else {
+            Lab.record("排定时失败：App 和类别都还没选")
+            refresh()
+            return
+        }
+        let center = DeviceActivityCenter()
+        center.stopMonitoring([Self.activity])
+
+        let start = Date().addingTimeInterval(5)
+        // 区间长度有硬下限（生产那边实测 14 分钟被系统当场拒），这里直接排到起点之后 60 分钟，
+        // 终点用完整日期分量表达，免得跨午夜时落回起点之前。
+        let end = start.addingTimeInterval(60 * 60)
+        let cal = Calendar.current
+        let schedule = DeviceActivitySchedule(
+            intervalStart: cal.dateComponents([.year, .month, .day, .hour, .minute, .second], from: start),
+            intervalEnd: cal.dateComponents([.year, .month, .day, .hour, .minute, .second], from: end),
+            repeats: false)
+
+        let event = DeviceActivityEvent(applications: selection.applicationTokens,
+                                        categories: selection.categoryTokens,
+                                        webDomains: selection.webDomainTokens,
+                                        threshold: DateComponents(minute: 15))
+        do {
+            try center.startMonitoring(Self.activity, during: schedule, events: [Self.threshold: event])
+            armedNote = "已排：15 分钟阈值，区间到 " + end.formatted(date: .omitted, time: .standard)
+            Lab.record("排定时成功 armed=" + String(center.activities.contains(Self.activity)))
+        } catch {
+            armedNote = "排定时失败：" + error.localizedDescription
+            Lab.record("排定时失败 " + error.localizedDescription)
+        }
+        refresh()
+    }
+
+    private func refresh() {
+        lines = Lab.log()
+        status = "本进程核实：" + String(describing: AuthorizationCenter.shared.authorizationStatus)
+    }
+}
