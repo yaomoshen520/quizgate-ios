@@ -156,17 +156,20 @@ public struct SharedState: Codable, Equatable, Sendable {
     /// 孩子当前选用的萌宠配色。只缓存颜色，不缓存装扮槽位；可选键缺省为 nil，
     /// 保证旧 payload 无需升 schemaVersion 也能继续解码。
     ///
-    /// 2026-12-17 iOS 端拆掉形象之后这两格**没人读也没人写**了，但**故意留着删不得**：
-    /// 这个结构是手写 CodingKeys 的，少一个键就等于旧归档缺了一个 required 键，
-    /// 现网那台手机上已存好的 `shieldApplied` / 台账会整份解不出来——
-    /// 那正好是「本地状态读不出来」那条 ERROR 分支，等于我们自己的改版替孩子开了门。
-    /// 真要清，得先给 `init(from:)` 补上按 key 的容错解码，再单独一版删字段。
+    /// 2026-12-17 拆掉形象后这两格**没人读也没人写**，暂时留着（成本是两个可选字段）。
+    /// 更正一条我先前写下的说法：这个结构用的是**合成 Codable**，没有手写 `CodingKeys`，
+    /// 可选属性缺键会走 `decodeIfPresent` 解成 nil——所以删字段不会让旧归档整份解不出来。
+    /// 真要清就单独走一版，顺手补一条"旧 payload 缺新键也能解"的用例钉住它。
     public var outfitMainColor: String?
     public var outfitBellyColor: String?
     /// 本轮答题进度。Shield 扩展只能读 App Group，不能等主 App 活着才更新，
     /// 所以这两个字段是拦截页显示剩余题数的唯一事实来源。
     public var quizRoundTotal: Int?
     public var quizCompletedCount: Int?
+    /// 今天答对几题，给拦截页那句鼓励用的。`correctTodayDay` 是它的日期键（本地 yyyy-M-d），
+    /// 两者必须成对读写：只存数字不存日期，跨天就会把昨天的账加到今天头上。
+    public var correctToday: Int?
+    public var correctTodayDay: String?
 
     public init(installId: String = UUID().uuidString) {
         self.schemaVersion = Self.currentSchemaVersion
@@ -198,10 +201,32 @@ public struct SharedState: Codable, Equatable, Sendable {
         self.outfitBellyColor = nil
         self.quizRoundTotal = nil
         self.quizCompletedCount = nil
+        self.correctToday = nil
+        self.correctTodayDay = nil
     }
 
     public func nowMs() -> Int64 {
         Int64(Date().timeIntervalSince1970 * 1000) + clockOffsetMs
+    }
+
+    /// 记一笔「今天答对一题」。跨天先归零再计——只存数字不存日期键的话，
+    /// 第二天拦截页那句「今天已答对 12 题」其实是昨天的账，孩子看到的是假成就。
+    /// 日界取**设备本地零点**：屏幕使用时间也按本地日重置，两套口径不一致家长会对不上账。
+    public mutating func addCorrectToday(nowMs: Int64) {
+        let key = Self.dayKey(nowMs: nowMs)
+        if correctTodayDay != key {
+            correctTodayDay = key
+            correctToday = 0
+        }
+        correctToday = (correctToday ?? 0) + 1
+    }
+
+    /// 手拼日期键，不用 `DateFormatter`：它吃 locale，某些环境下会吐出非 ASCII 数字，
+    /// 于是同一天生成两个不同的键、计数天天从 0 开始——这种错只在设备上、且只在那种语言下复现。
+    public static func dayKey(nowMs: Int64) -> String {
+        let parts = Calendar.current.dateComponents(
+            [.year, .month, .day], from: Date(timeIntervalSince1970: Double(nowMs) / 1000))
+        return "\(parts.year ?? 0)-\(parts.month ?? 0)-\(parts.day ?? 0)"
     }
 
     public mutating func recordFault(_ message: String) {

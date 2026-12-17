@@ -63,6 +63,13 @@ final class ShieldConfigurationExtension: ShieldConfigurationDataSource {
         let icon = UIImage(systemName: "hourglass")?
             .withConfiguration(UIImage.SymbolConfiguration(pointSize: 92, weight: .regular))
             .withTintColor(.white, renderingMode: .alwaysOriginal)
+        // 副标题在系统模板里只给一两行，超了会被截掉尾巴，所以整句按"先鼓励、再说为什么被挡、
+        // 最后给出口"排，并且两种长度都控制在能一眼读完的范围。
+        // 今天一题都没答对时不硬编"已答对 0 题"——那句只会让孩子觉得被数落。
+        let doneToday = state?.correctToday ?? 0
+        let subtitleText = doneToday > 0
+            ? "今天已答对 \(doneToday) 题，继续加油！这个 App 时长用完了，再答对 \(remaining) 道就能接着玩。"
+            : "这个 App 今天的时长用完了。关闭它，打开学习闸门答对 \(remaining) 道题，就能继续玩。"
         return ShieldConfiguration(
             backgroundBlurStyle: nil,
             backgroundColor: UIColor(red: 0x2B / 255.0, green: 0x48 / 255.0, blue: 0xA8 / 255.0, alpha: 1),
@@ -72,7 +79,7 @@ final class ShieldConfigurationExtension: ShieldConfigurationDataSource {
             // "为什么被挡"和"怎么解开"，孩子才不会把它当成一次普通的打不开。
             title: ShieldConfiguration.Label(text: "锁定中", color: .white),
             subtitle: ShieldConfiguration.Label(
-                text: "这个 App 今天的时长用完了。关闭它，打开学习闸门答对 \(remaining) 道题，就能继续玩。",
+                text: subtitleText,
                 color: UIColor(white: 1, alpha: 0.85)
             ),
             primaryButtonLabel: ShieldConfiguration.Label(text: "去答题", color: .white),

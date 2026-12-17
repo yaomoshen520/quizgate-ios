@@ -832,6 +832,9 @@ final class AppModel: ObservableObject {
                 state.quizRoundTotal = nil
                 state.quizCompletedCount = nil
                 answeredCorrect = true
+                // 今天答对几题要落到共享状态：拦截页是扩展进程画的，它读不到主 App 的
+                // @Published，只认 App Group 里这份。
+                state.addCorrectToday(nowMs: state.nowMs())
                 explanation = nil
                 pointsEarned = reply.pointsEarned
                 if reply.hasAchievement { achievement = reply.achievement }
