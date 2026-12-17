@@ -15,7 +15,6 @@ enum Theme {
         static let brand500 = Color(hex: 0x4C6EF5)
         static let brand600 = Color(hex: 0x3B5BDB)
         static let brand700 = Color(hex: 0x2B48A8)
-        static let petPage = Color(hex: 0xF0F6FA)
         static let ink = Color(hex: 0x1C1E2A)
         static let inkSoft = Color(hex: 0x5B6178)
         static let inkFaint = Color(hex: 0x8A90A2)
@@ -56,10 +55,6 @@ enum Theme {
     enum Copy {
         static let appName = "学习闸门"
         static let quizSuccessTitle = "答对啦！"
-        static let petPreviewCaption = "我的萌宠"
-        static let petShopTitle = "萌宠商店"
-        static let homePetRoom = "试衣间"
-        static let petDragHint = "拖动萌宠旋转，点下方按钮互动"
     }
     // END shared Android tokens
 
@@ -98,13 +93,8 @@ enum Theme {
         static let progressHeight: CGFloat = 12
         /// 首页 hero 上那枚状态圆点。
         static let toneDot: CGFloat = 12
-        /// 设置页步骤序号那枚圆章。
+        /// 设置页步骤序号那枚圆章。引导四屏顶部「第 N / 4 步」也用它，不再另加一档。
         static let stepBadge: CGFloat = 26
-        /// 首页 hero 上那只狐狸的边长。和 Android activity_main.xml 的 44dp 同一个数：
-        /// 两端首页第一段的第一眼必须是同一只狐狸、同一个大小。
-        static let avatarHero: CGFloat = 44
-        /// 答题页那只：比 hero 小一圈，它是陪跑的，不是主角。
-        static let avatarQuiz: CGFloat = 40
     }
 
     enum Layout {

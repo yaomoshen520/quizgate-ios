@@ -80,8 +80,8 @@ enum ShieldPrompt {
             let content = UNMutableNotificationContent()
             // 文案和盾牌页上那句对齐（ShieldConfigurationExtension）：孩子在哪看到的
             // 都是同一句话，才不会当成两条互不相干的通知。
-            content.title = "先答一道题"
-            content.body = "这个 App 已经被挡住了。打开 QuizGate，答对就能继续玩。"
+            content.title = "锁定中，去答题"
+            content.body = "这个 App 已经被挡住了。打开学习闸门，答对就能继续玩。"
             // 刻意不发声：这一声要在孩子正盯着盾牌页的时候弹，加一段提示音只是吵。
             content.sound = nil
             content.threadIdentifier = "quizgate"
@@ -134,8 +134,8 @@ enum ShieldPrompt {
             return
         }
         let content = UNMutableNotificationContent()
-        content.title = "这一轮到时间了"
-        content.body = "打开 QuizGate 答对 \(max(1, remaining)) 道题，就能接着玩。"
+        content.title = "限制中，剩余 0 分钟"
+        content.body = "打开学习闸门答对 \(max(1, remaining)) 道题，就能接着玩。"
         // 这一声刻意带声音，和盾牌那条相反：孩子此刻在别的 App 里，横幅可能直接被划走，
         // 声音是唯一还能追上他的那一下。
         content.sound = .default

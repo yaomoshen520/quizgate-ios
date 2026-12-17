@@ -61,7 +61,6 @@ targets:
     sources:
       - path: App/Sources
         excludes: [QuizGateApp.swift]
-      - path: App/Resources/mobile-pet.html
       - path: AppTests
     dependencies:
       - target: QuizGatePresentationHost

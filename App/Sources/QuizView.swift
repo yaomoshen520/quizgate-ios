@@ -26,15 +26,14 @@ struct QuizView: View {
         .sheet(isPresented: $showEnlarge) { enlargeView }
     }
 
-    /// 放大看勋章：大形象 + 等级积分徽章墙，孩子凑近看自己挣的成就。
+    /// 放大看勋章：等级积分徽章墙，孩子凑近看自己挣的成就。
+    /// 2026-12-17 形象撤掉后这一屏换成勋章符号打头，"可放大看成就"这件事本身保留。
     private var enlargeView: some View {
         VStack(spacing: Theme.Space.s5) {
-            AvatarRigView(avatarId: model.state.avatarId ?? 0,
-                          playState: .quiz,
-                          size: 280,
-                          playsOnTap: true,
-                          achievementLevel: Int(model.achievement?.level ?? 0),
-                          achievementBadge: model.achievement?.latestBadge)
+            Image(systemName: model.achievement?.latestBadge == nil ? "medal" : "crown.fill")
+                .font(.system(size: 88))
+                .foregroundStyle(Theme.Palette.brand500)
+                .accessibilityHidden(true)
             if let ach = model.achievement {
                 Text("Lv\(ach.level) \(ach.levelTitle) · \(ach.points) 积分")
                     .font(.system(size: Theme.Text.body, weight: .bold))
@@ -92,17 +91,6 @@ struct QuizView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.s4) {
                 Text("第 \(model.completedQuestions + 1) / \(model.roundTotal) 题").font(.headline)
-                // 答题这一屏也摆同一只：孩子被拦下来的那一刻能看见"是自家那只狐狸在出题"，
-                // 而不是一个陌生的系统弹窗。点它演一次走出去再回来，和 Android 那颗点击一样。
-                AvatarRigView(avatarId: model.state.avatarId ?? 0,
-                              playState: .quiz,
-                              size: Theme.Metric.avatarQuiz,
-                              playsOnTap: true,
-                              celebrate: model.answeredCorrect,
-                              scratch: model.explanation != nil && !model.answeredCorrect,
-                              achievementLevel: Int(model.achievement?.level ?? 0),
-                              achievementBadge: model.achievement?.latestBadge,
-                              equip: !model.newBadges.isEmpty)
                 HStack {
                     // 三枚标签在窄屏上会挤到「关闭」那颗按钮 off-screen，所以标签可截断、
                     // 按钮不可压缩：知识点名字长是常态，关闭入口消失了孩子就退不出这一屏。

@@ -19,8 +19,6 @@ final class AppModel: ObservableObject {
     @Published var answeredCorrect = false
     @Published var completedQuestions = 0
     @Published var roundTotal = 1
-    @Published var activePet = 0
-    @Published var wornOutfit = Quizgate_PetOutfit()
     private var localAnswer: Int?
     private var quizTrace = ""
     private var loadingQuestion = false
@@ -175,10 +173,6 @@ final class AppModel: ObservableObject {
             banner = "本地状态读不出来（\(reason)），盾牌保持原样，请连一次服务器修复"
             DiagLog.record("state", "本地状态读不出来：" + reason + "，盾牌保持原样", level: .error)
         }
-        // 装扮槽位仍以下一心跳为准，但颜色必须先恢复，避免重启后到下一次心跳前退回原色。
-        // 生成出来的字段是非可选 String（空串＝跟物种类默认色），所以 nil 要落成空串而不是直接赋。
-        wornOutfit.mainColor = state.outfitMainColor ?? ""
-        wornOutfit.bellyColor = state.outfitBellyColor ?? ""
         if let restored = SelectionArchive.decode(state.selectionData) {
             // includeEntireCategory 是 let，只能在 init 时定；旧存档是 false（红果被合并成
             // 了分类令牌）。重建一份 true 的并搬回令牌，下次「重新选择」时选择器才会把
@@ -501,19 +495,6 @@ final class AppModel: ObservableObject {
         remoteStream?.start()
     }
 
-    /// 商店、换宠和保存装扮的回包都带服务端确认后的颜色。立即写入共享状态，
-    /// 这样孩子在下次心跳前重启 App 也不会看到配色跳回物种默认色。
-    func cacheOutfitColors(_ outfit: Quizgate_PetOutfit) {
-        let mainColor = outfit.mainColor, bellyColor = outfit.bellyColor
-        guard wornOutfit.mainColor != mainColor || wornOutfit.bellyColor != bellyColor ||
-              state.outfitMainColor != mainColor || state.outfitBellyColor != bellyColor else { return }
-        wornOutfit.mainColor = mainColor
-        wornOutfit.bellyColor = bellyColor
-        state.outfitMainColor = mainColor
-        state.outfitBellyColor = bellyColor
-        persist()
-    }
-
     func heartbeat() async {
         guard let token = state.deviceToken, let api else { return }
         var request = Quizgate_HeartbeatRequest()
@@ -535,10 +516,8 @@ final class AppModel: ObservableObject {
             )
             applyServerTime(reply.serverTimeMs)
             state.deviceBound = reply.deviceBound
-            activePet = reply.deviceBound && reply.ownedPetIds.contains(reply.activePetID) ? reply.activePetID.rawValue : 0
-            wornOutfit = reply.petOutfit
-            state.outfitMainColor = wornOutfit.mainColor
-            state.outfitBellyColor = wornOutfit.bellyColor
+            // 萌宠与装扮槽位 12-17 起 iOS 不再消费（`activePet` / `wornOutfit` 随形象一起删）。
+            // 服务端回包里还带着它们，是给 Android 用的，这里不接就是零成本。
             AppGroup.defaults?.set(reply.logUploadMode.rawValue, forKey: "quizgate.logUploadMode")
             applyAvatar(reply.avatarID.rawValue)
             // 成就快照随心跳缓存：形象持久佩戴皇冠勋章，不必等答对那一跳（与安卓一致）。
@@ -562,7 +541,7 @@ final class AppModel: ObservableObject {
             if error.needsReenroll {
                 state.deviceToken = nil
                 state.deviceBound = false
-                activePet = 0; achievement = nil
+                achievement = nil
                 state.bindCode = nil
                 persist()
                 await enrollIfNeeded()

@@ -67,12 +67,15 @@ final class ShieldConfigurationExtension: ShieldConfigurationDataSource {
             backgroundBlurStyle: nil,
             backgroundColor: UIColor(red: 0x2B / 255.0, green: 0x48 / 255.0, blue: 0xA8 / 255.0, alpha: 1),
             icon: icon,
-            title: ShieldConfiguration.Label(text: "这一轮到时间了", color: .white),
+            // 措辞按契约 §8 那一族：状态词只有 限制中 / 锁定中 / 答题中 / 冷却中 四个，
+            // 这一屏是"已经被挡住了"，所以是 锁定中。副标题必须同时回答
+            // "为什么被挡"和"怎么解开"，孩子才不会把它当成一次普通的打不开。
+            title: ShieldConfiguration.Label(text: "锁定中", color: .white),
             subtitle: ShieldConfiguration.Label(
-                text: "关闭当前 App，打开 QuizGate 答对 \(remaining) 道题，就能继续玩。",
+                text: "这个 App 今天的时长用完了。关闭它，打开学习闸门答对 \(remaining) 道题，就能继续玩。",
                 color: UIColor(white: 1, alpha: 0.85)
             ),
-            primaryButtonLabel: ShieldConfiguration.Label(text: "关闭并去答题", color: .white),
+            primaryButtonLabel: ShieldConfiguration.Label(text: "去答题", color: .white),
             primaryButtonBackgroundColor: UIColor(
                 red: 0x4C / 255.0, green: 0x6E / 255.0, blue: 0xF5 / 255.0, alpha: 1
             ),

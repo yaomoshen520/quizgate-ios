@@ -3,15 +3,24 @@ import SwiftUI
 import UserNotifications
 import QuizGateKit
 
-/// 一次性本机 setup。家长拿着孩子这台手机做完这几步，之后才回 Vue 后台调时长。
+/// 一次性本机 setup。家长拿着孩子这台手机做完这四步，之后才回 Vue 后台调时长。
 ///
 /// 为什么选 App 必须在这里做：FamilyActivitySelection 里的 token 是不透明的，
 /// 不能转成 bundle id 传后端再传回来。家长在自己手机上选了也传不过来。
+///
+/// 2026-12-17 从"五张卡平铺"改成四屏 + 完成态（契约 §8）。判据是：家长做完一屏能说出
+/// "还剩几屏"，而不是对着一屏卡片猜哪张先做。每一步都留「稍后设置」，不把人堵在某一屏。
 struct SetupView: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.horizontalSizeClass) private var horizontalSize
 
     private var wide: Bool { horizontalSize == .regular }
+
+    /// 1…4 是四屏，5 是完成态。
+    /// 不做"没做完不许进下一步"：家长常常是先看一遍要干什么再去弄账号，硬锁会把人堵在第一屏。
+    @State private var step = 1
+
+    private static let lastStep = 5
 
     var body: some View {
         ZStack {
@@ -19,16 +28,14 @@ struct SetupView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Space.s4) {
                     header
-                    // 四步是有序的，宽屏上两列也仍然从左到右、从上到下读得通；
-                    // 单列在 iPad 上会把每一步都拉成一条横幅，家长反而看不清哪一步还没做。
-                    LazyVGrid(columns: cardGridColumns(wide: wide), alignment: .leading,
-                              spacing: Theme.Space.s4) {
-                        authorizationCard
-                        selectionCard
-                        channelsCard
-                        promptCard
-                        bindCard
+                    switch step {
+                    case 1: introCard
+                    case 2: authorizationCard
+                    case 3: selectionCard
+                    case 4: promptCard
+                    default: doneCard
                     }
+                    if step < Self.lastStep { stepButtons }
                     if let banner = model.banner {
                         BannerView(text: banner, tone: .warn)
                     }
@@ -46,23 +53,68 @@ struct SetupView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: Theme.Space.s2) {
-            // 这句原来写死「这台 iPhone」。同一枚包现在也装 iPad，指引不能跟着设备变口径。
             Text("把这台设备交给家长")
                 .font(.system(size: Theme.Text.title, weight: .bold))
                 .foregroundStyle(Theme.Palette.ink)
-            Text("下面几步必须在这台机器上做一次。做完之后，时长规则可以在家长后台远程改。")
+            if step < Self.lastStep {
+                Text("第 \(step) / 4 步")
+                    .font(.system(size: Theme.Text.caption))
+                    .foregroundStyle(Theme.Palette.inkFaint)
+                // 进度条沿用首页倒计时那一档：胶囊 + brand_400→brand_600 横向渐变。
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Theme.Palette.surfaceSunken)
+                        Capsule()
+                            .fill(LinearGradient(colors: [Theme.Palette.brand400, Theme.Palette.brand600],
+                                                 startPoint: .leading, endPoint: .trailing))
+                            .frame(width: geo.size.width * CGFloat(step) / 4)
+                    }
+                }
+                .frame(height: Theme.Metric.progressHeight)
+            }
+        }
+    }
+
+    private var stepButtons: some View {
+        HStack(spacing: Theme.Space.s3) {
+            Button("稍后设置") { step += 1 }
+                .frame(maxWidth: .infinity, minHeight: Theme.Metric.controlHeight)
+                .buttonStyle(PlainButtonStyle())
+                .foregroundStyle(Theme.Palette.inkSoft)
+            Button { step += 1 } label: {
+                Text("下一步")
+                    .frame(maxWidth: .infinity, minHeight: Theme.Metric.controlHeight)
+            }
+            .buttonStyle(PrimaryButtonStyle())
+        }
+    }
+
+    /// 第一屏只做一件事：说清这套东西管什么、谁定规矩。这一屏不碰任何系统设置。
+    private var introCard: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.s4) {
+            StepTitle(index: 1, text: "这台设备要怎么管", done: true)
+            Text("到时间之后，被选中的 App 会被系统挡住；孩子答对一道题才放行。")
                 .font(.system(size: Theme.Text.body))
                 .foregroundStyle(Theme.Palette.inkSoft)
+            Text("每天多长时间、哪些 App 归管，都在家长后台远程改，不用再来这台手机上做一次。")
+                .font(.system(size: Theme.Text.label))
+                .foregroundStyle(Theme.Palette.inkSoft)
+            BannerView(text: "这一步不改任何东西，往下看才第一次动系统设置。", tone: .ok)
         }
+        .card()
     }
 
     private var authorizationCard: some View {
         VStack(alignment: .leading, spacing: Theme.Space.s4) {
-            StepTitle(index: 1, text: "允许管理屏幕使用时间",
+            StepTitle(index: 2, text: "允许「学习闸门」管理屏幕使用时间",
                       done: model.state.authorization?.isApproved == true)
             Text("系统会弹出一个窗口，需要家长用自己的 Apple 账号批准。")
                 .font(.system(size: Theme.Text.label))
                 .foregroundStyle(Theme.Palette.inkSoft)
+            // 退路写在界面上，不藏在系统里：授权类界面最怕家长以为"手机交出去了拿不回来"。
+            Text("授权之后随时可以在系统的 设置 > 屏幕时间 里取消。")
+                .font(.system(size: Theme.Text.label))
+                .foregroundStyle(Theme.Palette.inkFaint)
             Toggle("这是孩子的设备（需要家庭共享）", isOn: $model.useChildAuthorization)
                 .font(.system(size: Theme.Text.label))
                 .tint(Theme.Palette.brand500)
@@ -86,8 +138,11 @@ struct SetupView: View {
 
     private var selectionCard: some View {
         VStack(alignment: .leading, spacing: Theme.Space.s4) {
-            StepTitle(index: 2, text: "选出要管的 App", done: model.state.selectionData != nil)
-            Text("选中的 App 玩满设定时长后会被挡住，孩子答对一道题才能继续。")
+            StepTitle(index: 3, text: "选出要管的 App", done: model.state.selectionData != nil)
+            Text("只有选中的 App 会被挡住，其余照常打开。电话等系统应用不受限制。")
+                .font(.system(size: Theme.Text.body))
+                .foregroundStyle(Theme.Palette.inkSoft)
+            Text("一旦使用时长达到限制，选中的 App 就会被锁定。")
                 .font(.system(size: Theme.Text.label))
                 .foregroundStyle(Theme.Palette.inkSoft)
             Button {
@@ -98,33 +153,11 @@ struct SetupView: View {
             }
             .buttonStyle(PrimaryButtonStyle(disabled: model.state.authorization?.isApproved != true))
             .disabled(model.state.authorization?.isApproved != true)
-        }
-        .card()
-    }
-
-    /// 拦截只有一条腿：系统屏蔽（图标变灰、点开出现拦截页）。这一格是给家长读"上次写进去系统收没收"的，
-    /// 不是编号步骤 —— 它不是一次性动作，而是每次判定之后都会被重写的现状。
-    private var channelsCard: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.s4) {
-            Text("拦截怎么生效")
-                .font(.system(size: Theme.Text.body, weight: .bold))
-                .foregroundStyle(Theme.Palette.ink)
-            Text("勾上的 App 玩满时长之后，系统会把它挡住（图标变灰、点开出现拦截页），孩子答对一道题才放行。")
-                .font(.system(size: Theme.Text.label))
-                .foregroundStyle(Theme.Palette.inkSoft)
-            let shieldSrc = model.state.shieldTokenSource ?? "?"
-            Text("上次落盾：代号=\(shieldSrc) 写了\(model.state.shieldWroteApps.map(String.init) ?? "?") 回读\(model.state.shieldReadbackApps.map(String.init) ?? "?")")
-                .font(.system(size: Theme.Text.label))
-                .foregroundStyle(model.state.shieldApplied ? Theme.Palette.ok : Theme.Palette.warn)
-            // 这颗按钮把"侧载签名"和"落盾形状"分开：按下会写一次「所有 App 上盾」，
-            // 3 秒后自动解除。结论直接上报后台，不用连电脑读日志。
-            Button {
-                model.probeShieldSystemAcceptance()
-            } label: {
-                Text("验系统收不收（3 秒自动解除）")
-                    .frame(maxWidth: .infinity, minHeight: Theme.Metric.controlHeight)
+            if model.state.authorization?.isApproved != true {
+                Text("这一步要先把上一步的授权批下来。")
+                    .font(.system(size: Theme.Text.caption))
+                    .foregroundStyle(Theme.Palette.warn)
             }
-            .buttonStyle(PrimaryButtonStyle(disabled: false))
         }
         .card()
     }
@@ -133,8 +166,8 @@ struct SetupView: View {
         let status = model.promptStatus
         let granted = status?.promptGranted == true
         return VStack(alignment: .leading, spacing: Theme.Space.s4) {
-            StepTitle(index: 3, text: "允许答题提醒", done: granted)
-            Text("盾牌只能把 App 挡住，不会替我们说「去答题」。这一项不开，孩子看到的就是一个打不开的图标，多半直接放弃，闸门就变成了纯粹的坏体验。")
+            StepTitle(index: 4, text: "到点之后怎么解开", done: granted)
+            Text("盾牌只会把 App 挡住，不会替我们说「去答题」。这一项不开，孩子看到的就是一个打不开的图标，多半直接放弃，闸门就变成了纯粹的坏体验。")
                 .font(.system(size: Theme.Text.label))
                 .foregroundStyle(Theme.Palette.inkSoft)
             if status == .denied {
@@ -164,30 +197,73 @@ struct SetupView: View {
         .card()
     }
 
-    private var bindCard: some View {
+    /// 完成态：回显三行**当场量到的**事实，缺哪项标哪项。
+    /// 不写"全部完成"——那是一句不看数据就能印出来的话。
+    private var doneCard: some View {
         VStack(alignment: .leading, spacing: Theme.Space.s4) {
-            StepTitle(index: 4, text: "在家长后台输入绑定码", done: model.state.deviceBound)
-            if let code = model.state.bindCode, !model.state.deviceBound {
-                Text(code)
-                    .font(.system(size: Theme.Text.hero, weight: .heavy, design: .monospaced))
-                    .foregroundStyle(Theme.Palette.brand600)
-                    .frame(maxWidth: .infinity, minHeight: Theme.Metric.controlHeightLarge)
-                    .background(Theme.Palette.brand100)
-                    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control))
-                Text("家长登录后台，在「孩子设置」里输入这六个字符。")
-                    .font(.system(size: Theme.Text.label))
-                    .foregroundStyle(Theme.Palette.inkSoft)
-            } else if model.state.deviceBound {
-                Text("已经绑定好了")
-                    .font(.system(size: Theme.Text.body))
-                    .foregroundStyle(Theme.Palette.ok)
-            } else {
-                Text("还没连上服务器，连上之后这里会出现绑定码。")
+            Text("太棒了，这台设备设好了")
+                .font(.system(size: Theme.Text.title, weight: .bold))
+                .foregroundStyle(Theme.Palette.ink)
+            fact("屏幕使用时间授权",
+                 ok: model.state.authorization?.isApproved == true,
+                 yes: "已批准", no: "还没批，回到第 2 步")
+            fact("要管的 App",
+                 ok: model.state.selectionData != nil,
+                 yes: "已选 \(model.selection.applicationTokens.count) 颗",
+                 no: "一颗都没选，回到第 3 步")
+            fact("答题提醒",
+                 ok: model.promptStatus?.promptGranted == true,
+                 yes: "已开启", no: "没开，孩子只会看到一个打不开的图标")
+            if !model.state.deviceBound {
+                Text("最后一步不在手机上：回首页把那六个字符抄进家长后台的「认领孩子手机」。")
                     .font(.system(size: Theme.Text.label))
                     .foregroundStyle(Theme.Palette.inkSoft)
             }
+            Divider()
+            shieldNote
         }
         .card()
+    }
+
+    private func fact(_ name: String, ok: Bool, yes: String, no: String) -> some View {
+        HStack(spacing: Theme.Space.s3) {
+            Image(systemName: ok ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                .foregroundStyle(ok ? Theme.Palette.ok : Theme.Palette.warn)
+            Text(name)
+                .font(.system(size: Theme.Text.body))
+                .foregroundStyle(Theme.Palette.ink)
+            Spacer()
+            Text(ok ? yes : no)
+                .font(.system(size: Theme.Text.label))
+                .foregroundStyle(ok ? Theme.Palette.ok : Theme.Palette.warn)
+        }
+        .frame(minHeight: Theme.Metric.chipHeight)
+    }
+
+    /// 拦截只有一条腿：系统屏蔽（图标变灰、点开出现拦截页）。这一段不是编号步骤——
+    /// 它不是一次性动作，而是每次判定之后都会被重写的现状，所以放在完成态下面当自检读数。
+    private var shieldNote: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.s4) {
+            Text("本机自检")
+                .font(.system(size: Theme.Text.body, weight: .bold))
+                .foregroundStyle(Theme.Palette.ink)
+            Text("勾上的 App 玩满时长之后，系统会把它挡住（图标变灰、点开出现拦截页），孩子答对一道题才放行。")
+                .font(.system(size: Theme.Text.label))
+                .foregroundStyle(Theme.Palette.inkSoft)
+            let shieldSrc = model.state.shieldTokenSource ?? "?"
+            Text("上次落盾：代号=\(shieldSrc) 写了\(model.state.shieldWroteApps.map(String.init) ?? "?") 回读\(model.state.shieldReadbackApps.map(String.init) ?? "?")")
+                .font(.system(size: Theme.Text.label))
+                .foregroundStyle(model.state.shieldApplied ? Theme.Palette.ok : Theme.Palette.warn)
+            // 这颗按钮把"侧载签名"和"落盾形状"分开：按下会写一次「所有 App 上盾」，
+            // 3 秒后自动解除。结论直接上报后台，不用连电脑读日志。
+            Button {
+                model.probeShieldSystemAcceptance()
+            } label: {
+                Text("验系统收不收（3 秒自动解除）")
+                    .frame(maxWidth: .infinity, minHeight: Theme.Metric.controlHeight)
+            }
+            .buttonStyle(PrimaryButtonStyle(disabled: false))
+        }
     }
 }
 

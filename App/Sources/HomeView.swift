@@ -9,20 +9,17 @@ import QuizGateKit
 struct HomeView: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.horizontalSizeClass) private var horizontalSize
-    @State private var showPets = false
-    @State private var wardrobe = false
     @State private var showSettings = false
-    @State private var motion = ""
-    @State private var motionTick = 0
 
     /// 宽屏 = iPad（以及 iPad 上的全屏分栏）。判据只有这一处：
     /// 首页、答题页共用同一个 `wide`，两屏的排版才不会一个两列一个单列。
     private var wide: Bool { horizontalSize == .regular }
 
-    /// 首页与 Android 共用舞台、互动、倒计时、试衣间和商店的顺序。平台授权从设备设置进入。
+    /// 首页＝契约 §1 那五段，顺序就是定义：状态 → 倒计时 → 能不能正常工作 → 最近发生的事
+    /// →（没对上号时）绑定码 → 页脚。落盾时「去答题」紧跟第一段，它是这一屏的唯一出口。
     var body: some View {
         ZStack {
-            Theme.Palette.petPage.ignoresSafeArea()
+            Theme.pageGradient.ignoresSafeArea()
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Space.s4) {
                     if let note = model.monitoringNote {
@@ -32,76 +29,59 @@ struct HomeView: View {
                         BannerView(text: banner, tone: .danger)
                     }
                     HStack {
-                        Text(Theme.Copy.petPreviewCaption).font(.largeTitle.bold())
+                        Text(Theme.Copy.appName)
+                            .font(.system(size: Theme.Text.title, weight: .bold))
+                            .foregroundStyle(Theme.Palette.ink)
                         Spacer()
                         if !model.state.deviceBound || model.state.rule?.hideSettings != true {
                             Button { showSettings = true } label: { Image(systemName: "gearshape") }
                                 .accessibilityLabel("设备设置")
                         }
                     }
+                    statusHero
                     if model.state.shieldApplied { answerCard }
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: Theme.Space.s4) {
-                            petStage.frame(minWidth: 300)
-                            petInfo.frame(minWidth: 260)
-                        }
-                        VStack(alignment: .leading, spacing: Theme.Space.s3) { petStage; petInfo }
-                    }
                     countdownCard
-                    HStack {
-                        Button { wardrobe = true; showPets = true } label: {
-                            Text(Theme.Copy.homePetRoom).frame(maxWidth: .infinity, minHeight: 48)
-                        }
-                        Button { wardrobe = false; showPets = true } label: {
-                            Text(Theme.Copy.petShopTitle).frame(maxWidth: .infinity, minHeight: 48)
-                        }
-                    }.buttonStyle(PrimaryButtonStyle(disabled: !model.state.deviceBound)).disabled(!model.state.deviceBound)
-                    if model.state.deviceBound && !model.state.shieldApplied { answerCard }
+                    achievementNote
+                    // 宽屏把第 3、4 段并两列（契约 §3）：段序与段内次序一个都不动。
+                    LazyVGrid(columns: cardGridColumns(wide: wide), alignment: .leading,
+                              spacing: Theme.Space.s4) {
+                        permissionCard
+                        faultCard
+                    }
                     if !model.state.deviceBound { bindCard }
+                    footer
                 }
                 .padding(Theme.Space.s4)
                 .readableColumn()
             }
         }
-        .navigationDestination(isPresented: $showPets) {
-            PetRoom(wardrobe: wardrobe).environmentObject(model)
-                .onDisappear { Task { await model.heartbeat() } }
-        }
         .navigationDestination(isPresented: $showSettings) {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Space.s4) {
                     NavigationLink("设置系统守护与选择应用") { SetupView().environmentObject(model) }
-                    statusHero; permissionCard; faultCard
-                    if !model.state.deviceBound { bindCard }
+                    // 其余几段已经搬回首页了，这一屏只留"要去做的那件事"，不再重复读数。
                     footer
                 }.padding().readableColumn()
             }.navigationTitle("设备设置")
         }
     }
 
-    @ViewBuilder private var petStage: some View {
-        if model.state.deviceBound && model.activePet > 0 {
-            PetStage(pet: model.activePet, outfit: model.wornOutfit, motion: motion, tick: motionTick)
-                .frame(height: 260)
-        } else {
-            Text(model.state.deviceBound ? "还没有佩戴萌宠，去商店看看吧。" : "绑定家长后即可查看萌宠。")
-                .frame(maxWidth: .infinity, minHeight: 150).card()
-        }
-    }
-    private var petInfo: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.s2) {
-            if let achievement = model.achievement, model.state.deviceBound {
+    /// 积分与等级这一格跟着答题奖励走，不跟着形象走，所以拆形象时把它留下来，
+    /// 压成倒计时下面的一行小字——原来的位置（萌宠旁边那块）已经不存在了。
+    @ViewBuilder private var achievementNote: some View {
+        if let achievement = model.achievement, model.state.deviceBound {
+            VStack(alignment: .leading, spacing: Theme.Space.s1) {
                 Text("Lv\(achievement.level) \(achievement.levelTitle) · \(achievement.points) 积分")
-                if !achievement.badges.isEmpty { Text(achievement.badges.joined(separator: " · ")).font(.caption) }
+                    .font(.system(size: Theme.Text.label))
+                    .foregroundStyle(Theme.Palette.inkSoft)
+                if !achievement.badges.isEmpty {
+                    Text(achievement.badges.joined(separator: " · "))
+                        .font(.system(size: Theme.Text.caption))
+                        .foregroundStyle(Theme.Palette.inkFaint)
+                }
             }
-            if model.activePet > 0 {
-                Text(Theme.Copy.petDragHint).font(.caption)
-                HStack { motionButton("挥手", "wave"); motionButton("跳跃", "jump"); motionButton("跳舞", "dance"); motionButton("转圈", "spin") }
-            }
-        }.frame(maxWidth: .infinity, alignment: .leading)
-    }
-    private func motionButton(_ label: String, _ action: String) -> some View {
-        Button(label) { motion = action; motionTick += 1 }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 
     private var statusHero: some View {
@@ -135,19 +115,13 @@ struct HomeView: View {
         // 写不出这句事实，于是这一格只放状态色圆点——位置留着，内容不编。
         return VStack(alignment: .leading, spacing: Theme.Space.s2) {
             HStack(spacing: Theme.Space.s3) {
-                // 家长在后台挑的那只：编号走心跳，动作走本机判定。
-                // 编号认不出来时它自己整块不画、不留空位，和"还没有形象"时长得一样。
-                if model.activePet > 0 {
-                    PetStage(pet: model.activePet, outfit: model.wornOutfit).frame(height: 160)
-                } else {
-                AvatarRigView(avatarId: model.state.avatarId ?? 0,
-                              playState: model.currentPlayState(),
-                              size: Theme.Metric.avatarHero,
-                              playsOnTap: true,
-                              greetsOnAppear: true,
-                              achievementLevel: Int(model.achievement?.level ?? 0),
-                              achievementBadge: model.achievement?.latestBadge)
-                }
+                // 形象撤掉后这一格换成状态符号：占的还是原来那一格的位置与量级，
+                // 否则第一段读起来像"标题上面被挖掉了一块"。字号取 `Text.hero`，不新增令牌。
+                Image(systemName: decision.wantsShield ? "lock.fill" : "shield.lefthalf.filled")
+                    .font(.system(size: Theme.Text.hero))
+                    .foregroundStyle(tone == .ok ? Theme.Palette.ok
+                                     : (tone == .warn ? Theme.Palette.warn : Theme.Palette.danger))
+                    .accessibilityHidden(true)
                 Circle()
                     .fill(tone == .ok ? Theme.Palette.ok : (tone == .warn ? Theme.Palette.warn : Theme.Palette.danger))
                     .frame(width: Theme.Metric.toneDot, height: Theme.Metric.toneDot)
