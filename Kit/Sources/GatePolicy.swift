@@ -152,4 +152,23 @@ public enum GatePolicy {
     public static func needsShieldWrite(decision: GateDecision, currentlyApplied: Bool) -> Bool {
         decision.wantsShield != currentlyApplied
     }
+
+    /// 冷却：上一笔「要拦但没被系统确认」的写，多久之内不再重撞 daemon。
+    ///
+    /// 为什么必须有：`needsShieldWrite` 只看"想要的 ≠ 已落的"。写下去没被确认时
+    /// `shieldApplied` 还是 false，于是**每一跳都判成"还得再写一次"**——而落盾那一串
+    /// （建 store、写四格、回读三格）全是同步等 Screen Time daemon 的 XPC 往返。
+    /// 主 App 是 @MainActor，这些往返就压在主线程上，心跳 30 秒（没绑上时 10 秒）一轮，
+    /// 屏幕上表现成"启动很卡、系统授权弹窗出不来"。
+    ///
+    /// 只管这一格，别扩大：
+    /// - **解盾（wantsShield=false）永不冷却**——答对题要立刻放行，晚一秒都是拦住孩子。
+    /// - 已经确认拦上了也不走这里（`needsShieldWrite` 当场就是 false）。
+    /// - 冷却不改变判定，只推迟动手；下一跳超过窗口仍会重试，所以系统哪天收了照样落得上。
+    public static func shieldWriteAllowedNow(nowMs: Int64, lastAttemptMs: Int64?,
+                                             wantsShield: Bool, cooldownMs: Int64 = 60_000) -> Bool {
+        guard wantsShield else { return true }
+        guard let last = lastAttemptMs else { return true }
+        return nowMs - last >= cooldownMs
+    }
 }

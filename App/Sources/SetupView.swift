@@ -129,7 +129,9 @@ struct SetupView: View {
                 .foregroundStyle(Theme.Palette.inkSoft)
         }
         .card()
-        .task { model.probeAuthorization() }
+        // 已经批过就别再问系统：这一格的 daemon 往返压在 @MainActor 上，
+        // 而家长此刻正等着那张授权弹窗，多一次往返就多一次把它顶掉的机会。
+        .task { if model.state.authorization?.isApproved != true { model.probeAuthorization() } }
     }
 
     private var selectionCard: some View {

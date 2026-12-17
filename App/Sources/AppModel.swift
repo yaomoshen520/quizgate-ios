@@ -390,8 +390,8 @@ final class AppModel: ObservableObject {
         defer { busy = false }
         do {
             try await AuthorizationCenter.shared.requestAuthorization(for: .individual)
-            state.authorization = AuthorizationState(raw: "approved", checkedAtMs: state.nowMs())
-            persist()
+            // 不在这里先写一格 "approved"：函数末尾那次 probeAuthorization 才是唯一的写入者。
+            // 先写会让紧跟着的核实看到"值没变"直接返回，把"主 App 批了 / 扩展侧没问过"那格分歧吞掉。
             banner = nil
             DiagLog.record("auth", "授权通过 member=individual", nowMs: state.nowMs())
             // 顺带把答题提醒要了：这一刻家长正拿着孩子手机、正等着系统弹窗，
@@ -432,7 +432,17 @@ final class AppModel: ObservableObject {
         case .notDetermined: raw = "notDetermined"
         @unknown default: raw = "unknown"
         }
-        appAuthorizationNote = "主 App 侧核实：" + raw
+        // 同一个值也要拦：`@Published` 的 setter 不看新旧是否相等，一律发 objectWillChange，
+        // 于是每一轮核实都重排一次这一屏——而那正是把系统授权弹窗顶掉的动作。
+        let note = "主 App 侧核实：" + raw
+        if note != appAuthorizationNote { appAuthorizationNote = note }
+        // 这一格是**自喂环**的源头，必须先掐掉：probeAuthorization 会写 state 再 persist，
+        // 状态一变这一屏就重建，挂在卡片上的 `.task` 又跑一次 probe……
+        // 12-18 量到的形状是每 1.3 秒一轮（任务 #120），每轮一次 daemon 往返 + 一次落盘。
+        // 主 App 是 @MainActor，这些往返压在主线程上就是"启动很卡"；
+        // 而系统那张授权弹窗还挂在屏幕上时反复重建这一屏，正好把弹窗顶掉 ⇒ "点了没反应、授不上"。
+        // 判定和读数都不变 ⇒ 什么都没发生，不该动状态、不该落盘、也不该再记一行日志。
+        guard raw != state.authorization?.raw else { return }
         state.authorization = AuthorizationState(raw: raw, checkedAtMs: state.nowMs())
         persist()
         let extensionSays = state.extensionAuthorizationRaw ?? "没问过"

@@ -179,8 +179,20 @@ public enum ShieldWriter {
         guard GatePolicy.needsShieldWrite(decision: decision, currentlyApplied: state.shieldApplied) else {
             return false
         }
+        // 冷却闸：见 GatePolicy.shieldWriteAllowedNow 的注释。没被确认的写如果每跳重撞，
+        // 那些同步 XPC 往返会把主线程压住（表现为启动很卡、系统授权弹窗出不来）。
+        // 解盾不走这一闸——答对题必须立刻放行。
+        let now = state.nowMs()
+        guard GatePolicy.shieldWriteAllowedNow(nowMs: now, lastAttemptMs: state.lastShieldAttemptMs,
+                                               wantsShield: decision.wantsShield) else {
+            DiagLog.record("shield", "落盾冷却中，这一跳不动 store 距上次尝试="
+                                   + String(now - (state.lastShieldAttemptMs ?? 0)) + "ms",
+                           level: .warn, nowMs: now)
+            return false
+        }
         state.shieldTokenSource = tokenSource(live)
         if decision.wantsShield {
+            state.lastShieldAttemptMs = now
             switch apply(selectionData: state.selectionData, live: live, from: from) {
             case .applied(let wrote, let read, let confirmed):
                 state.shieldWroteApps = wrote

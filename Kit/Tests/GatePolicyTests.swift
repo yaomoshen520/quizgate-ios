@@ -255,4 +255,30 @@ final class GatePolicyTests: XCTestCase {
             XCTAssertFalse(GatePolicy.needsShieldWrite(decision: .cannotEnforce(reason), currentlyApplied: false))
         }
     }
+
+    // MARK: - 落盾冷却（12-18：没被确认的写每跳重撞 daemon，把主线程压成"启动很卡、授权弹窗出不来"）
+
+    func testFirstLockAttemptIsNeverBlocked() {
+        XCTAssertTrue(GatePolicy.shieldWriteAllowedNow(nowMs: 1_000, lastAttemptMs: nil, wantsShield: true))
+    }
+
+    /// 冷却只压「要拦」那一侧；解盾必须当场生效，否则孩子答对题还被拦着。
+    func testUnlockBypassesCooldown() {
+        XCTAssertTrue(GatePolicy.shieldWriteAllowedNow(nowMs: 1_60_000, lastAttemptMs: 1_000,
+                                                       wantsShield: false, cooldownMs: 60_000))
+    }
+
+    func testRepeatLockInsideWindowIsBlockedAndOutsideIsAllowed() {
+        XCTAssertFalse(GatePolicy.shieldWriteAllowedNow(nowMs: 31_000, lastAttemptMs: 1_000,
+                                                        wantsShield: true, cooldownMs: 60_000))
+        XCTAssertTrue(GatePolicy.shieldWriteAllowedNow(nowMs: 61_000, lastAttemptMs: 1_000,
+                                                       wantsShield: true, cooldownMs: 60_000))
+    }
+
+    /// 反例必须报得出来：把窗口调成 0，同一毫秒也该允许（证明这条闸是"读这几个数算出来的"，
+    /// 不是碰巧恒真）。
+    func testZeroWindowDisablesTheGateEntirely() {
+        XCTAssertTrue(GatePolicy.shieldWriteAllowedNow(nowMs: 1_000, lastAttemptMs: 1_000,
+                                                       wantsShield: true, cooldownMs: 0))
+    }
 }

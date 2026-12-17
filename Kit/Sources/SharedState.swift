@@ -109,6 +109,15 @@ public struct SharedState: Codable, Equatable, Sendable {
     /// 12-16 真机把墙缩小到这一格：不填代号系统收、填我们存的代号不收。
     /// 不把来源落进状态，后台那条「写入1/回读-1」就说不清是哪一种被拒了。
     public var shieldTokenSource: String?
+    /// 上一次**真的去动 store** 是什么时候（毫秒）。
+    ///
+    /// 为什么必须有它：落盾那一下是同步等 Screen Time daemon 的 XPC 往返，而心跳那一跳
+    /// 会把它整个重算一遍。写下去没被确认时 `shieldApplied` 还是 false，
+    /// 判据 `wantsShield != shieldApplied` 于是**永远成立**，每跳都重撞一次 daemon——
+    /// 12-18 实测 dev 492 在 20 秒内连写 4 轮。主 App 是 @MainActor，这些往返全落在主线程上，
+    /// 症状就是"启动很卡 + 系统授权弹窗出不来"。这一格只用来掐掉重复尝试，
+    /// 不参与任何拦截判定。
+    public var lastShieldAttemptMs: Int64?
     /// 系统调用我们盾牌模板的次数（自装机起累计，跨轮不清）。
     ///
     /// 为什么必须有它：`shieldReadbackApps` 那把尺子是**我们自己挑的验法**，
@@ -193,6 +202,7 @@ public struct SharedState: Codable, Equatable, Sendable {
         self.shieldTokenSource = nil
         self.shieldDrawCount = nil
         self.shieldDrawnAtMs = nil
+        self.lastShieldAttemptMs = nil
         self.clockOffsetMs = 0
         self.lastSyncAtMs = nil
         self.processedEventIds = []
