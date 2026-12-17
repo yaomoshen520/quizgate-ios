@@ -125,14 +125,24 @@ jobs:
           # 并且**让它成为硬断言**：命不中就红。这样传感器自己也被验了一次——
           # 它要是坏了，我不会再把"没命中"读成"没编进去"。
           EXE="$APP/$(plutil -extract CFBundleExecutable raw -o - "$APP/Info.plist")"
-          # TAG 不再写死。12-17 20:5x 这轮三格全红，红的不是 Swift——编译器一条错都没报，
-          # 是这道闸自己坏了：源码里 buildTag 早换成新串，workflow 还查旧字面量。
-          # 也就是说**判据抄了一份被测对象的值**，改代码的人不会想起改这里 ⇒ 传感器必然烂。
-          # 现在从源码现取，取不到就红（这条判据仍然是硬的，只是不再要求两处手工同步）。
-          TAG=$(grep -a -o 'static let buildTag = "[^"]*"' ShieldLab/Sources/Lab.swift \
+          # TAG 不再写死。12-17 20:5x 三格全红，红的不是 Swift——编译器一条错都没报，
+          # 是这道闸自己坏了：源码里 buildTag 早换成新串，workflow 还 grep 旧字面量，
+          # 也就是**判据抄了一份被测对象的值**，改代码的人不会想起同步这里 ⇒ 必然烂。
+          #
+          # 21:1x 第二坑，是我自己造的：第一版改成"从源码现取"时用了仓库根口径的路径，
+          # 而这个步骤第 79 行已经 `cd ShieldLab`。本机我在仓库根验通过就推了，
+          # 结果三格又红一条"源码里没读到 buildTag"。同一小时坏两次、病根同一句：
+          # **没验自己那条假设**。所以路径按本步骤的真实目录写，且取不到值时把
+          # pwd 与实际扫到的候选一起打出来，下一轮不用再猜。
+          TAG=$(grep -a -o 'buildTag *= *"[^"]*"' Sources/Lab.swift 2>/dev/null \
                 | head -1 | sed 's/.*"\(.*\)"/\1/')
-          [ -n "$TAG" ] \
-            || { printf '::error title=包内形状::源码里没读到 buildTag 这一行，判据无值可查\n'; exit 1; }
+          if [ -z "$TAG" ]; then
+            printf '::error title=包内形状::取不到 buildTag。pwd=%s；Sources/Lab.swift 存在=%s；全盘扫到：\n' \
+              "$(pwd)" "$([ -f Sources/Lab.swift ] && echo 是 || echo 否)"
+            grep -rl "static let buildTag" . 2>/dev/null | head -5 | sed 's/^/     /'
+            exit 1
+          fi
+          printf '::notice title=判据取值::源码里的 buildTag=%s\n' "$TAG"
           grep -qa "$TAG" "$EXE" \
             || { printf '::error title=包内形状::宿主里没有 %s：这枚不是最新源码编的，或这条判据本身失效\n' "$TAG"; exit 1; }
           printf '::notice title=包内形状::宿主里有 %s，V1–V8 八格都在这枚包上\n' "$TAG"
