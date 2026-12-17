@@ -125,10 +125,17 @@ jobs:
           # 并且**让它成为硬断言**：命不中就红。这样传感器自己也被验了一次——
           # 它要是坏了，我不会再把"没命中"读成"没编进去"。
           EXE="$APP/$(plutil -extract CFBundleExecutable raw -o - "$APP/Info.plist")"
-          TAG=SHIELDLAB-BUILD-WINDOW-END-OF-DAY
+          # TAG 不再写死。12-17 20:5x 这轮三格全红，红的不是 Swift——编译器一条错都没报，
+          # 是这道闸自己坏了：源码里 buildTag 早换成新串，workflow 还查旧字面量。
+          # 也就是说**判据抄了一份被测对象的值**，改代码的人不会想起改这里 ⇒ 传感器必然烂。
+          # 现在从源码现取，取不到就红（这条判据仍然是硬的，只是不再要求两处手工同步）。
+          TAG=$(grep -a -o 'static let buildTag = "[^"]*"' ShieldLab/Sources/Lab.swift \
+                | head -1 | sed 's/.*"\(.*\)"/\1/')
+          [ -n "$TAG" ] \
+            || { printf '::error title=包内形状::源码里没读到 buildTag 这一行，判据无值可查\n'; exit 1; }
           grep -qa "$TAG" "$EXE" \
             || { printf '::error title=包内形状::宿主里没有 %s：这枚不是最新源码编的，或这条判据本身失效\n' "$TAG"; exit 1; }
-          printf '::notice title=包内形状::宿主里有 %s，V1–V7 七格都在这枚包上\n' "$TAG"
+          printf '::notice title=包内形状::宿主里有 %s，V1–V8 八格都在这枚包上\n' "$TAG"
           # 扩展那一枚也单独判一次版。12-17 15:5x 那轮：定时整头整尾共享格里连一行扩展日志都没有，
           # 要分"扩展没被系统唤起来"还是"唤起来了但日志没落"，前提是**手里这枚 appex 确实是新版**。
           # 这条能成立的条件我刚在设备上那枚 appex 上量过：≤15 字节的字面量会被小串内联掉
