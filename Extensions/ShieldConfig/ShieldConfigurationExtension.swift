@@ -86,11 +86,13 @@ final class ShieldConfigurationExtension: ShieldConfigurationDataSource {
             // "A color for a shield to use in **the background blur effect**"，即糊在模糊之上的一层染色。
             // 所以想要竞品那种"背后被拦的 App 糊成一片、内容浮在上面"，就得两样都给：
             // blur 档负责糊，黑纱负责把亮度压下去，白色文案才有对比度。
-            // 选 .extraDark 而不是 .dark：被拦的那面屏幕内容亮度不可控（白色页面会把 .dark 顶穿），
-            // 更深一档才压得住；两个档在 iOS 15 就有，我们的构建目标钉在 16.0，不用加可用性判断。
-            backgroundBlurStyle: .extraDark,
-            // 0.66 的黑纱：再高就把模糊糊没了（等于回到纯色），再低白字会压在亮内容上看不清。
-            backgroundColor: UIColor(white: 0.06, alpha: 0.66),
+            // blur 档只能用 .dark：`.extraDark` 是 Mac Catalyst 独有的档，iOS 上没有，
+            // 写它整个 ShieldConfig target 编不过（CI 实测 error: 'extraDark' is unavailable in iOS）。
+            // 亮度不够的部分交给下面那层黑纱压，不靠换档。
+            backgroundBlurStyle: .dark,
+            // 0.72 的黑纱：.dark 这档本身偏浅，被拦那面屏若是白色页面会把文案顶穿，
+            // 所以纱比原计划再厚一点。再高就把模糊糊没了（等于回到纯色）。
+            backgroundColor: UIColor(white: 0.05, alpha: 0.72),
             icon: icon,
             // 状态词族见契约 §8：限制中 / 锁定中 / 答题中 / 冷却中。这一屏是"已经被挡住了"，
             // 所以是 锁定中；标题那一格让给轮换的鼓励语，情绪先到位，出口留在副标题里。

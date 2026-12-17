@@ -9,29 +9,25 @@ import QuizGateKit
 /// （带 ApplicationToken 的盾牌写 123/123 回读 nil）。所以这一屏比"选谁锁谁"更可能当场见效。
 struct HardeningView: View {
     @EnvironmentObject private var model: AppModel
-    @Environment(\.dismiss) private var dismiss
 
     @State private var options = HardeningWriter.Options.empty
 
+    /// 不自己套 NavigationStack、也不用 `.toolbar` / `navigationBarTitleDisplayMode`：
+    /// 这一屏是从 HomeView 的 `navigationDestination` 里 NavigationLink 推进来的，
+    /// 外面已经有一层栈了，再套一层就是双栈；而后两个修饰符在本仓从没出现过，
+    /// 它们各自的可用版本我没验过——盾牌那枚 `.extraDark` 就是这么把 CI 编红的，不再犯第二次。
+    /// 标题走正文里的 `header`，退出用系统自带的左滑返回。
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Theme.Space.s4) {
-                    header
-                    rows
-                    statusCard
-                }
-                .padding(.horizontal, Theme.Space.s4)
-                .padding(.bottom, Theme.Space.s8)
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Space.s4) {
+                header
+                rows
+                statusCard
             }
-            .background(Theme.pageGradient.ignoresSafeArea())
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("完成") { dismiss() }
-                }
-            }
+            .padding(.horizontal, Theme.Space.s4)
+            .padding(.bottom, Theme.Space.s8)
         }
+        .background(Theme.pageGradient.ignoresSafeArea())
         .onAppear { options = model.state.hardening ?? .empty }
     }
 
