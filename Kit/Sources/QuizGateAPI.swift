@@ -26,15 +26,29 @@ public final class QuizGateAPI {
     public static let maxResponseBytes = 2_097_152
 
     private let base: String
-    private let session: URLSession
+    private let configuration: URLSessionConfiguration
+    /// 会话是 `var`，不是 `let` —— 这是"给了网络权限必须杀进程才有网"那个毛病的正面解法。
+    ///
+    /// 国行设备第一次启动会问「无线数据」。家长点了"允许"之后，**已经建好的那枚
+    /// URLSession 仍然按被拒时的策略走**（策略挂在会话与连接池上，不是挂在每次请求上），
+    /// 于是现场看起来像"权限给了但没用，只能退出重开"。
+    /// 重建会话等于把连接池和策略重新取一份，绝大多数情况下不用重启进程就能通。
+    private var session: URLSession
 
     public init(base: String, configuration: URLSessionConfiguration = .default) {
         self.base = base.hasSuffix("/") ? String(base.dropLast()) : base
-        let config = configuration
-        config.timeoutIntervalForRequest = 8
-        config.timeoutIntervalForResource = 13
-        config.waitsForConnectivity = false
-        self.session = URLSession(configuration: config)
+        configuration.timeoutIntervalForRequest = 8
+        configuration.timeoutIntervalForResource = 13
+        configuration.waitsForConnectivity = false
+        self.configuration = configuration
+        self.session = URLSession(configuration: configuration)
+    }
+
+    /// 换网、以及「刚在设置里给完网络权限」之后调这一条。
+    public func rebuildSession() {
+        let old = session
+        old.invalidateAndCancel()
+        session = URLSession(configuration: configuration)
     }
 
     /// 主 App 用这条：正常等响应。
@@ -44,29 +58,14 @@ public final class QuizGateAPI {
         request: Request,
         reply: Reply.Type
     ) async throws -> Reply {
-        let urlRequest = try makeRequest(path, token: token, body: try request.serializedData())
-        let data: Data
-        let response: URLResponse
-        do {
-            (data, response) = try await session.data(for: urlRequest)
-        } catch {
-            // 带上地址：ATS 拦下来时也是走这里，不写地址就没人想到是安全配置。
-            throw ReportUnavailable(message: "连不上 \(base)：\(error.localizedDescription)")
-        }
+        let (data, response) = try await transmit(path, token: token, body: try request.serializedData())
         return try decode(data: data, response: response, path: path, reply: reply)
     }
 
     /// 补发队列用这条：payload 是入队时就已经序列化好的字节，重传时不再依赖生成代码的版本。
     /// 返回原始应答字节，由调用方按那条路径的回包自己判「这笔账落了没有」。
     public func postRaw(_ path: String, token: String?, body: Data) async throws -> Data {
-        let urlRequest = try makeRequest(path, token: token, body: body)
-        let data: Data
-        let response: URLResponse
-        do {
-            (data, response) = try await session.data(for: urlRequest)
-        } catch {
-            throw ReportUnavailable(message: "连不上 \(base)：\(error.localizedDescription)")
-        }
+        let (data, response) = try await transmit(path, token: token, body: body)
         return try checked(data: data, response: response, path: path)
     }
 
@@ -93,6 +92,56 @@ public final class QuizGateAPI {
     }
 
     // MARK: - 内部
+
+    /// 这一类失败共同点：**请求可能原样发出去就能成**——不是服务端拒了，是链路/策略
+    /// 在这一刻还没落到这个进程上。只有这一类才重试，且每次重试前先重建会话。
+    /// 401/415/坏 protobuf 那些是另一种病，重试一次都会把日志刷成"看起来像网络很差"。
+    private static let retryableURLCodes: Set<URLError.Code> = [
+        .timedOut,                    // -1001
+        .cannotFindHost,              // -1003
+        .cannotConnectToHost,         // -1004
+        .networkConnectionLost,       // -1005
+        .dnsLookupFailed,             // -1006
+        .notConnectedToInternet,      // -1009 国行「无线数据」被拒时就是这一枚
+        .secureConnectionFailed,      // -1200
+    ]
+
+    /// 一次传输 = 最多三趟。第 2、3 趟之前重建会话，间隔 0.6s / 2.0s。
+    /// 三趟是上限而不是循环到成功：心跳每 30 秒本来就会重来，这里无限重试只会把一次
+    /// 真断网变成一屏看不完的日志。
+    private func transmit(_ path: String, token: String?, body: Data) async throws
+        -> (Data, URLResponse) {
+        var lastError: Error?
+        for attempt in 0..<3 {
+            if attempt > 0 {
+                rebuildSession()
+                let back: Double = attempt == 1 ? 0.6 : 2.0
+                try? await Task.sleep(nanoseconds: UInt64(back * 1_000_000_000))
+            }
+            do {
+                let request = try makeRequest(path, token: token, body: body)
+                return try await session.data(for: request)
+            } catch {
+                guard let code = (error as? URLError)?.code,
+                      Self.retryableURLCodes.contains(code) else {
+                    // 带上地址：ATS 拦下来时也是走这里，不写地址就没人想到是安全配置。
+                    throw ReportUnavailable(message: "连不上 \(base)：\(describe(error))")
+                }
+                lastError = error
+            }
+        }
+        throw ReportUnavailable(message: "连不上 \(base)：\(describe(lastError ?? URLError(.unknown)))")
+    }
+
+    /// 把传输错误翻成人话。-1009 单独一句：它在这台机上绝大多数时候不是"没网"，
+    /// 是系统还没把「无线数据」放行给这个进程——而这一格在设置里，不在我们界面上。
+    private func describe(_ error: Error) -> String {
+        guard let url = error as? URLError else { return error.localizedDescription }
+        if url.code == .notConnectedToInternet {
+            return "系统还没放行这个进程的网络（国行设备在 设置 > 无线数据 里）。已重建会话重试三趟仍不通，回到这一屏会自动再试，不用退出重开"
+        }
+        return "\(url.localizedDescription)（code=\(url.code.rawValue)）"
+    }
 
     private func makeRequest(_ path: String, token: String?, body: Data) throws -> URLRequest {
         guard let url = URL(string: "\(base)/api/device/\(path)") else {

@@ -115,9 +115,6 @@ struct SetupView: View {
             Text("授权之后随时可以在系统的 设置 > 屏幕时间 里取消。")
                 .font(.system(size: Theme.Text.label))
                 .foregroundStyle(Theme.Palette.inkFaint)
-            Toggle("这是孩子的设备（需要家庭共享）", isOn: $model.useChildAuthorization)
-                .font(.system(size: Theme.Text.label))
-                .tint(Theme.Palette.brand500)
             Button {
                 Task { await model.requestAuthorization() }
             } label: {

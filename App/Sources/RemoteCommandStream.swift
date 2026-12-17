@@ -32,6 +32,13 @@ final class RemoteCommandStream {
         task = nil
     }
 
+    /// 回到前台时调这一条：退避最长 30 秒，家长在设置里点完"允许"再切回来，
+    /// 不该还要等这半分钟、更不该要他杀掉重开。
+    func restart() {
+        stop()
+        start()
+    }
+
     private func loop() async {
         var backoff: UInt64 = 1_000_000_000
         while !Task.isCancelled {
@@ -61,7 +68,20 @@ final class RemoteCommandStream {
         var request = URLRequest(url: url)
         request.setValue(token, forHTTPHeaderField: "X-Quizgate-Token")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
-        let (bytes, response) = try await URLSession.shared.bytes(for: request)
+        // 刻意不用 `URLSession.shared`：那枚会话是**进程级单例**，第一次用时就把
+        // 当时的网络策略绑上了。第一次启动正卡在「无线数据」没给的那一刻，
+        // 之后无论家长在设置里怎么放行，这条长连接都还挂在被拒的那份会话上——
+        // 现场读起来就是"给了权限也没用，必须杀掉进程重开"。
+        // 每次 connect 自己建一枚、退出时作废，策略就是每趟重连现取的新值。
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = 60
+        config.timeoutIntervalForResource = 7 * 24 * 3600
+        // 唯一一处开 waitsForConnectivity：这一条是常驻流，等得起；
+        // 心跳那几发是短请求，等反而会把「现在到底通不通」糊掉，所以那边保持 false。
+        config.waitsForConnectivity = true
+        let session = URLSession(configuration: config)
+        defer { session.finishTasksAndInvalidate() }
+        let (bytes, response) = try await session.bytes(for: request)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
             throw URLError(.badServerResponse)
         }

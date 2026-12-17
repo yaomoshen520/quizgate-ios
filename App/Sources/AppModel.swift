@@ -56,9 +56,15 @@ final class AppModel: ObservableObject {
     /// 页脚那一行该不该换成注意色。判据是"队列里还压着东西"，不是去读那句人话的开头。
     @Published var channelBacklogged = false
 
-    /// 自测用 .individual（不需要 Family Sharing 折腾），上线用 .child。
-    /// 做成开关是因为 .child 的系统弹窗要家长在同一家庭组里点，调试时很难反复触发。
-    @Published var useChildAuthorization = true
+    /// 授权口径固定 `.individual`，界面上那枚「这是孩子的设备（需要家庭共享）」开关已删。
+    ///
+    /// 理由：`.child` 要求这台机器已经在一个家庭组里、并且家长得在同一家庭组里点确认——
+    /// 那是把"装好能用"的前提从"你手上有这台手机"抬到"你先去搭一套家庭共享"。
+    /// 我们的场景是家长拿着孩子这台机器做一次设置，`.individual` 管的就是**这台设备自己**的
+    /// 屏幕使用时间，语义正好，不需要家庭组。
+    ///
+    /// 顺带一条要重测的账：此前每一次"侧载拿不到单颗 App 代号"的读数都是在 `.child` 下量的，
+    /// 换了 member 就等于换了一个变量，那条结论要在新口径下重跑一次才算数。
 
     /// 点一下「验系统收不收」：跑一次 `.all(except:)` 探针并把结论上报。
     ///
@@ -77,6 +83,7 @@ final class AppModel: ObservableObject {
     private let monitoring = MonitoringController()
     private var heartbeatTask: Task<Void, Never>?
     private var signal: DarwinSignal?
+    private var activeToken: NSObjectProtocol?
 
     /// 上一次已经写进诊断日志的那个决策形态。
     /// 只用来把「30 秒一次的心跳」压成「状态变了才记一行」，所以刻意不落盘。
@@ -150,6 +157,8 @@ final class AppModel: ObservableObject {
         heartbeatTask = nil
         signal?.stop()
         signal = nil
+        if let activeToken { NotificationCenter.default.removeObserver(activeToken) }
+        activeToken = nil
     }
 
     /// 从 App Group 重新读一份现场。不是 private：后台重挂那条通道也要走同一份读法。
@@ -212,6 +221,19 @@ final class AppModel: ObservableObject {
         }
         s.start()
         signal = s
+        // 回到前台就重连 + 补一发心跳。这一条治的是"刚在设置里点了允许"那一刻：
+        // 不杀进程的话，只有重新发起请求才拿得到新策略，而前台回归正是唯一的现成时机。
+        activeToken = NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.resumeFromForeground() }
+        }
+    }
+
+    /// 前台回归：长连接立刻重连（不等那 30 秒退避），并把上报补一次。
+    func resumeFromForeground() {
+        remoteStream?.restart()
+        Task { await heartbeat() }
     }
 
     // MARK: - 答题提醒
@@ -315,14 +337,12 @@ final class AppModel: ObservableObject {
     func requestAuthorization() async {
         busy = true
         defer { busy = false }
-        let member: FamilyControlsMember = useChildAuthorization ? .child : .individual
         do {
-            try await AuthorizationCenter.shared.requestAuthorization(for: member)
+            try await AuthorizationCenter.shared.requestAuthorization(for: .individual)
             state.authorization = AuthorizationState(raw: "approved", checkedAtMs: state.nowMs())
             persist()
             banner = nil
-            DiagLog.record("auth", "授权通过 member=" + (useChildAuthorization ? "child" : "individual"),
-                           nowMs: state.nowMs())
+            DiagLog.record("auth", "授权通过 member=individual", nowMs: state.nowMs())
             // 顺带把答题提醒要了：这一刻家长正拿着孩子手机、正等着系统弹窗，
             // 是全程唯一一处不用额外解释「为什么还要再点一下」的时机。
             await enablePrompt()
@@ -335,7 +355,7 @@ final class AppModel: ObservableObject {
             // 也才分得开「家长点了不同意」和「侧载包的 entitlement 系统根本没认」。
             let asNSError = error as NSError
             DiagLog.record("auth",
-                           "授权失败 member=" + (useChildAuthorization ? "child" : "individual")
+                           "授权失败 member=individual"
                                + " domain=" + asNSError.domain
                                + " code=" + String(asNSError.code)
                                + " desc=" + error.localizedDescription,
