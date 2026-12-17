@@ -17,9 +17,15 @@ enum Lab {
     /// 中文串在 -O 下走不走 `__cstring` 我没有凭据（21 字节的整句在主工程命过中），
     /// 但 ASCII 长串在主工程一直是稳定的命中路径，所以判"哪一版编进了包"只认这一串。
     /// 它同时显示在屏幕上：他手里那枚到底是哪版，不用连我也猜。
-    static let buildTag = "SHIELDLAB-BUILD-WINDOW-END-OF-DAY"
+    static let buildTag = "SHIELDLAB-V8-NAMEDSTORE-REFRESH"
 
     static var defaults: UserDefaults? { UserDefaults(suiteName: suiteName) }
+
+    /// V8 用的具名 store。凭据：177 上不做手机控(com.c2.applock.cloak) 的记录里
+    /// `storeDirectory` 长出的那格叫 `focus`，且它机内三枚可执行文件都调
+    /// `ManagedSettingsStore.init(named:)`；而我们从头到尾写的都是默认 store，
+    /// 系统自己那条记录的活动 store 正好叫 `Default` ⇒ 同名挤一格是新的头号嫌疑。
+    static let storeName = "qgtest"
 
     /// 远程命令通道：把命令写进共享容器里的 `labcmd.txt`，界面上一颗按钮都不用点。
     /// 开这一格是因为这台机的操作侧只剩 ssh——越狱基座里没有注入手势的工具
@@ -63,15 +69,37 @@ enum Lab {
         }
     }
 
+    /// 判决前先把三只系统传感器读干净，免得又拿"内存回读"当落盘凭据（#129 的病根）。
+    /// `stores` / `isActive` / `refresh(_:)` 三格都在 Apple 文档上，不是我拼的名字。
+    static func probe(_ label: String, store: ManagedSettingsStore) {
+        var names: [String] = []
+        for n in ManagedSettingsStore.stores { names.append(n.rawValue) }
+        record("[" + label + "] 系统在册store=" + (names.isEmpty ? "无" : names.sorted().joined(separator: ","))
+            + " 本store生效=" + (store.isActive ? "是" : "否"))
+    }
+
     /// 每个变体：写 → 立刻回读 → 追加到共享日志（扩展写的也进同一份日志，
     /// 这样主 App 被杀掉再打开还看得见"到点那一刻到底写了什么"）。
     static func apply(_ variant: String, selection: FamilyActivitySelection) -> Outcome {
         let store = ManagedSettingsStore()
+        probe(variant + " 写前", store: store)
         let all = selection.applicationTokens
         // 用 Set(…) 从切片推元素类型，绝不手写 `ApplicationToken`——
         // FamilyControls 与 ManagedSettings 两边都有同名符号，写死名字要么歧义报错，
         // 要么挑错那一个（今晚这类"手写不透明类型名"已经红过两轮）。
-        let one = Set(all.prefix(1))
+
+        // 代号过期是文档明写的失效原因（`refresh(inout [ApplicationToken])` + `TokenExpiryMessage`），
+        // 而我们的 selection 是冷启动从 App Group 反序列化回来的（ContentView 的 restore 路径）。
+        // 所以带代号的写全被丢、零代号的写全落得住——这条相关性我之前一次没排掉。
+        var alive = Array(all)
+        let refreshErr = try? ManagedSettingsStore.refresh(&alive)
+        let revived = Set(alive)
+        if variant.contains("App") {
+            record("[" + variant + "] 代号 选中" + String(all.count) + " / 刷新后" + String(revived.count)
+                + (refreshErr == nil ? "" : " 刷新抛错"))
+        }
+
+        let one = Set(revived.prefix(1))
 
         store.shield.applications = nil
         store.shield.applicationCategories = nil
@@ -81,13 +109,13 @@ enum Lab {
         case "V1 一颗App":
             store.shield.applications = one.isEmpty ? nil : one
         case "V2 全部选中App":
-            store.shield.applications = all.isEmpty ? nil : all
+            store.shield.applications = revived.isEmpty ? nil : revived
         case "V3 全拦不留名单":
             store.shield.applicationCategories = .all(except: [])
         case "V4 全拦但留一颗":
             store.shield.applicationCategories = .all(except: one)
         case "V5 两格一起写":
-            store.shield.applications = all.isEmpty ? nil : all
+            store.shield.applications = revived.isEmpty ? nil : revived
             store.shield.applicationCategories = .all(except: [])
         // V6 是这一轮唯一还没试过的差分野：**空集合 vs nil**。
         // 12-17 从 196 上晷的落盘文件读到的是 shield.applications = []（空、但存在），
@@ -109,15 +137,30 @@ enum Lab {
         case "V7 按已选类别锁":
             let cats = selection.categoryTokens
             store.shield.applicationCategories = cats.isEmpty ? nil : .specific(cats)
+
+        // V8 是这一轮唯一的一变量差分：**同样一颗刚刷新过的 App 代号，只把 store 换成具名的**。
+        // 凭据链：177 上不做手机控（侧载）记录里活动 store 名 = `focus`，它机内三枚二进制都调
+        // `init(named:)`，而它的 `shield.applications` 已成功脱敏成 com.apple.weather /
+        // com.apple.mobileslideshow ⇒ 代号能不能落，与"哪个 store"绑在一起还没被拆开过。
+        // 判据不看这里的内存回读，只看 ssh 读 6F5ACC70 目录下有没有长出 tokenized/detokenized。
+        case "V8 具名store写一颗":
+            let nstore = ManagedSettingsStore(named: ManagedSettingsStore.Name(storeName))
+            probe("V8 写前", store: nstore)
+            nstore.shield.applications = one.isEmpty ? nil : one
+            record("[V8 具名store写一颗] 写入 " + String(one.count)
+                + " / 内存回读 " + String(nstore.shield.applications?.count ?? -1))
+            probe("V8 写后", store: nstore)
         default:
             break
         }
 
         let outcome = Outcome(variant: variant,
-                              wroteApps: variant.contains("App") ? (variant == "V5 两格一起写" ? all.count : one.count) : 0,
+                              wroteApps: variant.contains("App") ? (variant == "V5 两格一起写" || variant == "V2 全部选中App" ? revived.count : one.count) : 0,
                               readBackApps: store.shield.applications?.count ?? -1,
                               policyKept: store.shield.applicationCategories != nil)
+        if variant.hasPrefix("V8") { return outcome }   // V8 自己已经探过具名那格
         record(outcome.line)
+        probe(variant + " 写后", store: store)
         return outcome
     }
 
@@ -139,7 +182,12 @@ enum Lab {
         store.shield.applications = nil
         store.shield.applicationCategories = nil
         store.shield.webDomains = nil
-        record("已清除全部盾牌")
+        let nstore = ManagedSettingsStore(named: ManagedSettingsStore.Name(storeName))
+        nstore.shield.applications = nil
+        nstore.shield.applicationCategories = nil
+        nstore.shield.webDomains = nil
+        record("已清除全部盾牌（默认 + 具名 " + storeName + "）")
+        probe("清除后", store: store)
     }
 
     // 日志走 App Group，不走进程内数组：主 App 到点常常已经被系统划掉了。

@@ -26,7 +26,7 @@ struct ContentView: View {
     private static let variants: [String] = {
         var list = ["V1 一颗App", "V2 全部选中App", "V3 全拦不留名单",
                    "V4 全拦但留一颗", "V5 两格一起写", "V6 写空集合不写nil",
-                   "V7 按已选类别锁"]
+                   "V7 按已选类别锁", "V8 具名store写一颗"]
         return list
     }()
     private let labTag = "本机装的哪一版 " + Lab.buildTag
