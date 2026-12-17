@@ -44,10 +44,11 @@ jobs:
           set +e
           cd ShieldLab
 
-          # 这一步是自裁决的阶梯，不是"编不过就失败"。
-          # LAB_V6 里那两格（V6 写死类别枚举 / V7 用已选类别）是这轮唯一**没有一手凭据**的 SDK 成员名，
-          # 而 V1–V5 每一行都有自家符号表级凭据、装上就产读数。所以先带开关编，编不过就清掉重来、
-          # 只把开关关掉：猜错只让它自己红，不连累那五格，也不为此多排一次队。
+          # 这一步是自裁决的阶梯，不是"编不过就失败"。12-17 14:11 那一轮它已经兑现过一次：
+          # 带开关先编，V6 的枚举成员名被编译器当场否证（`specific(_:)` 收的是 Set<ActivityCategoryToken>，
+          # 类别这格照样要引用 token），error 行原样贴成 annotation，随后自动回落、V1–V5 照样出包。
+          # 现在开关里只剩 V7 一格：它唯一没凭据的是 selection.categoryTokens 的元素类型
+          # 是否与 specific(_:) 入参同一种 Token。猜错仍然只红它自己，不多排一次队。
           LAB_LOG=v6
           attempt() {
             rm -rf dd
@@ -66,12 +67,12 @@ jobs:
           }
 
           if attempt '$(inherited) -D LAB_V6'; then
-            printf '::notice title=V6V7::按类别锁那两格编过了，包里带着它\n'
+            printf '::notice title=LAB_V6::V7 那一格编过了，包里带着它\n'
             status=0
           else
-            printf '::error title=V6V7::按类别锁那两格的成员名猜错了，已自动回落成只含 V1–V5 的包；下面抄得到可用成员名\n'
+            printf '::error title=LAB_V6::V7 那一格的类型对不上，已自动回落成不含它的包；下面 error 行就是编译器给的真签名\n'
             sed -E 's#^[0-9-]{10}T[0-9:.]+Z[[:space:]]+##; s#^.*quizgate-ios/##' lab-build.v6.log \
-              | grep -E "error:" | sort -u | head -12 | sed -e "s/::/--/g" -e "s/^/::error::V6V7成员名 /"
+              | grep -E "error:" | sort -u | head -12 | sed -e "s/::/--/g" -e "s/^/::error::V7类型 /"
             LAB_LOG=fallback
             attempt '$(inherited)'
             status=$?
@@ -142,14 +143,14 @@ jobs:
           n=$(ls "$APP/PlugIns" | grep -c '\.appex$')
           [ "$n" -eq 1 ] || { echo "PlugIns 里不是恰好 1 枚 appex（实际 $n）" >&2; exit 1; }
 
-          # 出包前把"这枚到底带没带按类别锁"数出来贴在页面上，不靠读日志猜。
+          # 出包前把"这枚到底带没带 V7"数出来贴在页面上，不靠下载完再猜。
           # 判据不能用开关名（#if 是预处理，不留字面量），要用那行**按钮文案本身**；
           # 且它必须 >15 字节才会落进 __cstring（-O 下短串被内联，这是主工程验过的坑）。
           EXE="$APP/$(plutil -extract CFBundleExecutable raw -o - "$APP/Info.plist")"
-          if grep -qa "按类别锁不引用代号" "$EXE"; then
-            printf '::notice title=包内形状::V6 字面量命中，这枚包含按类别锁\n'
+          if grep -qa "V7 按已选类别锁" "$EXE"; then
+            printf '::notice title=包内形状::V7 字面量命中，这枚包带按已选类别锁\n'
           else
-            printf '::warning title=包内形状::V6 字面量不在包里：这枚是回落后的 V1–V5\n'
+            printf '::warning title=包内形状::V7 字面量不在包里：这枚是回落后的 V1–V6\n'
           fi
 
           rm -rf stage && mkdir -p stage/Payload
@@ -183,20 +184,25 @@ jobs:
       - name: Publish rolling release
         run: |
           set -e
+          # 每个守卫都得自己喊出声音。上一轮这一步红成 exit 1，原因只写在 echo 里，
+          # 而日志要 admin 登录态才读得到（403 是权限不是配额）——等于白丢一轮、还答不出丢了哪一轮。
+          die() { printf '::error title=publish守卫::%s\n' "$1"; echo "$1" >&2; exit 1; }
           found=""
           for f in out/*/ShieldLab.ipa; do [ -f "$f" ] && found="$f" && break; done
-          [ -n "$found" ] || { echo "三腿没一枚出包（大概率都在排队被砍）" >&2; exit 1; }
+          [ -n "$found" ] || { ls -R out >&2 || true; die "三腿没一枚出包（多半是排队被砍）"; }
           unzip -l "$found" | grep -q "Payload/ShieldLab.app/Info.plist" \
-            || { echo "$found 里没有 Info.plist，不是完整包" >&2; exit 1; }
-          n=$(unzip -l "$found" | grep -oE 'PlugIns/[^/]+\.appex/' | sort -u | grep -c .)
-          [ "$n" -eq 1 ] || { echo "包里 appex 是 $n 枚，不是 1" >&2; exit 1; }
+            || die "$found 里没有 Info.plist，不是完整包"
+          n=$(unzip -l "$found" | grep -oE 'PlugIns/[^/]+\.appex/' | sort -u | grep -c . || true)
+          [ "$n" -eq 1 ] || die "包里 appex 是 $n 枚，不是 1"
           cp "$found" ShieldLab.ipa
           sha256sum ShieldLab.ipa
           # 固定 tag 的滚动 release：地址永远不变，手机侧载不用每次换链接。不挪 tag（挪要 git push 用凭据）。
           if ! gh release view shieldlab -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create shieldlab --target "$GITHUB_SHA" --title "ShieldLab 实验包" \
-              --notes "最小落盾实验台：授权 → 选 App → 逐个写变体回读 → 15 分钟到点由 Monitor 扩展按选定写法自动落盾"
+              --notes "最小落盾实验台：授权 → 选 App → 逐个写变体回读（含空集合 vs nil）→ 15 分钟到点由 Monitor 扩展按选定写法自动落盾" \
+              || die "gh release create 失败（多半是 contents 权限或 tag 撞车）"
           fi
-          gh release upload shieldlab ShieldLab.ipa --clobber -R "$GITHUB_REPOSITORY"
+          gh release upload shieldlab ShieldLab.ipa --clobber -R "$GITHUB_REPOSITORY" \
+            || die "gh release upload 失败"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

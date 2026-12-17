@@ -22,9 +22,9 @@ struct ContentView: View {
     @State private var autoVariant = Lab.autoVariant()
 
     private static let variants: [String] = {
-        var list = ["V1 一颗App", "V2 全部选中App", "V3 全拦不留名单", "V4 全拦但留一颗", "V5 两格一起写"]
+        var list = ["V1 一颗App", "V2 全部选中App", "V3 全拦不留名单",
+                   "V4 全拦但留一颗", "V5 两格一起写", "V6 写空集合不写nil"]
 #if LAB_V6
-        list.append("V6 按类别锁不引用代号")
         list.append("V7 按已选类别锁")
 #endif
         return list
@@ -129,7 +129,7 @@ struct ContentView: View {
     }
 
     private func arm() {
-        // 只勾了类别、没勾单 App 也要能排——V6/V7 这两格测的正是"不引用 App 代号"的写法。
+        // 只勾了类别、没勾单 App 也要能排——V7 走的是类别格，压根不碰 App 代号。
         guard !selection.applicationTokens.isEmpty || !selection.categoryTokens.isEmpty else {
             Lab.record("排定时失败：App 和类别都还没选")
             refresh()

@@ -72,18 +72,25 @@ enum Lab {
         case "V5 两格一起写":
             store.shield.applications = all.isEmpty ? nil : all
             store.shield.applicationCategories = .all(except: [])
+        // V6 是这一轮唯一还没试过的差分野：**空集合 vs nil**。
+        // 12-17 从 196 上晷的落盘文件读到的是 shield.applications = []（空、但存在），
+        // 而我们所有路径写的都是 nil（= 清除这一格）。这两种在系统那边是不同状态，
+        // 我从没试过写空集合。它只用已证实的属性类型，零猜测量，所以不关开关。
+        case "V6 写空集合不写nil":
+            store.shield.applications = []
+
 #if LAB_V6
         // 12-17 从 196 上晷的落盘文件里读到的形状：
         //   shield.applications = []（空）+ applicationCategories.categories = [DH1001…AllAppsAndCategories]
-        // 也就是说它锁的是**类别枚举**，一个 App 代号都没引用——这正是"它写得进、我们写不进"的差别所在。
-        // 这两格关在编译开关里，理由不是保守：`ActivityCategory` 的 case 名和 `specific(_:)` 的签名
-        // 我**都没有一手凭据**（本机没 SDK，两家参照物都只能读二进制），
-        // 今晚已经为"猜 SDK 名字"烧掉三轮真机构建。默认不编译，V1–V5 不受连累；
-        // 真编不过，红的是这两行，annotation 会把可用成员名直接打出来，下一轮就有的抄。
-        case "V6 按类别锁不引用代号":
-            store.shield.applicationCategories = .specific([.games, .socialNetworking, .entertainment])
-        // V7 才是产品要的那一格：类别由用户在选 App 页里勾的类别决定，不是写死的三枚。
-        // 它和 V6 分开是因为两者回答不同问题——V6 验"系统收不收类别这格"，V7 验"收不收我们自己产生的类别"。
+        // 我先前把这条读成「人家锁的是类别、一个 App 代号都没引用」——**这句已被编译器当场否证**：
+        //   Lab.swift:84 error: type 'Set<ActivityCategoryToken>.ArrayLiteralElement'
+        //                     (aka 'Token<ActivityCategory>') has no member 'games'
+        // 也就是 `specific(_:)` 收的就是 Set<ActivityCategoryToken>，类别这一格照样要引用 token，
+        // 根本不存在「写死枚举、不引用代号」的形状；那本 plist 是系统 detokenize 之后的结果，不是人家的入参。
+        // V7 才是产品要的那一格：类别由用户在选 App 页勾的类别决定。
+        // 它还关在开关里，只因为一件事我没有一手凭据：`selection.categoryTokens` 的元素类型
+        // 与 `specific(_:)` 入参的元素类型是否同一个 Token<ActivityCategory>
+        // （两边都出自 ManagedSettings，八成是同的，但同一轮里我已经错过一次）。
         case "V7 按已选类别锁":
             let cats = selection.categoryTokens
             store.shield.applicationCategories = cats.isEmpty ? nil : .specific(cats)
