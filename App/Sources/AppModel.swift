@@ -230,10 +230,14 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// 前台回归：长连接立刻重连（不等那 30 秒退避），并把上报补一次。
+    /// 前台回归：长连接立刻重连（不等那 30 秒退避），登记没成过就立刻补一次，心跳也补一发。
+    /// 这一条治的就是「家长刚在设置里点了允许，切回来该自己通」——不该要他划掉重开。
     func resumeFromForeground() {
         remoteStream?.restart()
-        Task { await heartbeat() }
+        Task {
+            if state.deviceToken == nil { await enrollIfNeeded() }
+            await heartbeat()
+        }
     }
 
     // MARK: - 答题提醒
@@ -320,6 +324,9 @@ final class AppModel: ObservableObject {
             state.bindCode = reply.bindCode
             applyServerTime(reply.serverTimeMs)
             persist()
+            // 登记通了就把那句"连不上"擦掉。少了这一行，重试成功后横幅还挂在那儿，
+            // 家长看到的仍是"没网络"，而绑定码其实已经出来了。
+            banner = nil
             // 令牌和绑定码的值一律不落进日志：这一本是要出门的，
             // 而绑定码在家长认领完成之前就是这台机器的凭据。
             DiagLog.record("api", "登记成功，已拿到设备令牌", nowMs: state.nowMs())
@@ -494,8 +501,16 @@ final class AppModel: ObservableObject {
         heartbeatTask?.cancel()
         heartbeatTask = Task { [weak self] in
             while !Task.isCancelled {
+                // 没令牌就先补一次登记。这是"给了网络权限还是没绑定码，必须杀掉重开"的真根因：
+                // enroll 原来只在 onAppear 试一次，而第一次启动那一下它多半正被网络权限挡掉
+                // （-1009），于是 deviceToken 永远是 nil；而 heartbeat() 开头就 guard 掉了
+                // deviceToken，所以这条循环每 30 秒醒一次、然后什么都不做。
+                let missingToken = self?.state.deviceToken == nil
+                if missingToken { await self?.enrollIfNeeded() }
                 await self?.heartbeat()
-                try? await Task.sleep(nanoseconds: 30_000_000_000)
+                // 还没登记上就 10 秒后再试，别让家长对着一个空绑定码等半分钟。
+                try? await Task.sleep(nanoseconds: missingToken && self?.state.deviceToken == nil
+                                            ? 10_000_000_000 : 30_000_000_000)
             }
         }
     }
