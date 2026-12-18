@@ -101,12 +101,11 @@ final class ShieldConfigurationExtension: ShieldConfigurationDataSource {
                 text: parts.joined(separator: " · "),
                 color: UIColor(white: 1, alpha: 0.85)
             ),
-            // 这颗按钮**做不到**"跳回学习闸门"：iOS 给盾牌按钮的响应只有"关掉被拦的 App"，
-            // 没有拉起另一枚 App 的公开档（实测 34 次 primaryButtonPressed 全走到 .close）。
-            // 原来写「去答题」是在承诺一件做不到的事，孩子点了只会落到桌面、以为按钮坏了。
-            // 所以文案改成行为本身：关掉这个 App，然后自己去开学习闸门。
-            // 真要把人一步送回答题页的那条腿是本地通知（点开走 quizgate://quiz）。
-            primaryButtonLabel: ShieldConfiguration.Label(text: "关闭并去学习闸门", color: .white),
+            // 这颗按钮做不到"跳回学习闸门"：iOS 给盾牌的响应在 26.5 之前只有 close/defer/none，
+            // 而两枚竞品的包里也都没有 shield-action-service 扩展（它们能一步回到 App 的那条腿
+            // 是灵动岛/锁屏的 Live Activity，不是这颗按钮）。
+            // 文案按他的决定保持短促的祈使句，不用「关闭并去学习闸门」那种长句。
+            primaryButtonLabel: ShieldConfiguration.Label(text: "去答题", color: .white),
             primaryButtonBackgroundColor: UIColor(
                 red: 0x4C / 255.0, green: 0x6E / 255.0, blue: 0xF5 / 255.0, alpha: 1
             ),
