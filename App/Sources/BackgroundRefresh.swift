@@ -18,7 +18,7 @@ enum BackgroundRefresh {
 
     /// 必须和 Info.plist 里 `BGTaskSchedulerPermittedIdentifiers` 那一串逐字相同。
     /// 不一致的话 `submit` 直接抛错，而错只会在真机的后台里发生，本机永远看不到。
-    static let identifier = "com.qiyuan.daquxing.rearm"
+    static let identifier = "com.qiyuan.quizstar.rearm"
 
     /// 注册回调。必须在启动流程里调（`willFinishLaunching`），晚了系统这一轮就不接了。
     static func register(launchHandler: @escaping (BGAppRefreshTask) -> Void) {

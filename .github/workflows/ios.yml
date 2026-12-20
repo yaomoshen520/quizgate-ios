@@ -318,9 +318,9 @@ jobs:
           # 而 project.yml 里三枚 extension 目标全是 SKIP_INSTALL: YES，
           # 「依赖列了就会被嵌进去」我只是推测，没有实测过，所以这里自己搬并当场点验。
           mkdir -p "$APP/PlugIns"
-          for spec in "QuizGateMonitor:com.qiyuan.daquxing.monitor:Extensions/Monitor/Monitor.entitlements" \
-                      "QuizGateShieldConfig:com.qiyuan.daquxing.shieldconfig:Extensions/ShieldConfig/ShieldConfig.entitlements" \
-                      "QuizGateShieldAction:com.qiyuan.daquxing.shieldaction:Extensions/ShieldAction/ShieldAction.entitlements"; do
+          for spec in "QuizGateMonitor:com.qiyuan.quizstar.monitor:Extensions/Monitor/Monitor.entitlements" \
+                      "QuizGateShieldConfig:com.qiyuan.quizstar.shieldconfig:Extensions/ShieldConfig/ShieldConfig.entitlements" \
+                      "QuizGateShieldAction:com.qiyuan.quizstar.shieldaction:Extensions/ShieldAction/ShieldAction.entitlements"; do
             name=${spec%%:*}; rest=${spec#*:}; bid=${rest%%:*}; ents=${rest#*:}
             dest="$APP/PlugIns/$name.appex"
             if [ ! -d "$dest" ]; then
@@ -337,7 +337,7 @@ jobs:
               || { echo "$name 的 bundle id 不是 $bid" >&2; exit 1; }
           done
 
-          make_ents App/QuizGate.entitlements com.qiyuan.daquxing sigents-tmp/App.plist
+          make_ents App/QuizGate.entitlements com.qiyuan.quizstar sigents-tmp/App.plist
           codesign --force --sign - --timestamp=none \
             --entitlements sigents-tmp/App.plist --generate-entitlement-der "$APP"
 
@@ -346,17 +346,17 @@ jobs:
           # 看不见就别往下打包。
           # （grep 直接扫 codesign 的原样输出：上一轮 CI 里前两条 grep 是真跑绿过的，
           # 说明这个输出是可打印 ASCII，键名与值都能匹配上。）
-          for pair in "$APP:com.qiyuan.daquxing:sigents-tmp/App.plist" \
-                      "$APP/PlugIns/QuizGateMonitor.appex:com.qiyuan.daquxing.monitor:sigents-tmp/QuizGateMonitor.plist" \
-                      "$APP/PlugIns/QuizGateShieldConfig.appex:com.qiyuan.daquxing.shieldconfig:sigents-tmp/QuizGateShieldConfig.plist" \
-                      "$APP/PlugIns/QuizGateShieldAction.appex:com.qiyuan.daquxing.shieldaction:sigents-tmp/QuizGateShieldAction.plist"; do
+          for pair in "$APP:com.qiyuan.quizstar:sigents-tmp/App.plist" \
+                      "$APP/PlugIns/QuizGateMonitor.appex:com.qiyuan.quizstar.monitor:sigents-tmp/QuizGateMonitor.plist" \
+                      "$APP/PlugIns/QuizGateShieldConfig.appex:com.qiyuan.quizstar.shieldconfig:sigents-tmp/QuizGateShieldConfig.plist" \
+                      "$APP/PlugIns/QuizGateShieldAction.appex:com.qiyuan.quizstar.shieldaction:sigents-tmp/QuizGateShieldAction.plist"; do
             t=${pair%%:*}; rest2=${pair#*:}; bid=${rest2%%:*}; merged=${rest2#*:}
             echo "--- entitlements: $(basename "$t") ---"
             codesign -d --entitlements :- "$t" 2>&1 | head -60
             ents=$(codesign -d --entitlements :- "$t" 2>&1)
             echo "$ents" | grep -q "com.apple.developer.family-controls" \
               || { echo "$(basename "$t") 的签名里丢了 family-controls，装了也不会有权限" >&2; exit 1; }
-            echo "$ents" | grep -q "group.com.qiyuan.daquxing" \
+            echo "$ents" | grep -q "group.com.qiyuan.quizstar" \
               || { echo "$(basename "$t") 的签名里丢了 App Group，主 App 与 extension 读不到同一份状态" >&2; exit 1; }
             # 值本身也要对上：宿主和 extension 各自一个串，服务端按串认人。
             # plutil 读的是我们喂给 codesign 的那份合并 plist（精确值）；
