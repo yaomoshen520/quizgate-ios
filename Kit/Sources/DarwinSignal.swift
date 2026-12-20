@@ -7,7 +7,7 @@ import Foundation
 /// Darwin 通知能跨进程，但**不带任何 payload**，所以收到之后必须自己回去读快照。
 public final class DarwinSignal {
 
-    public static let stateChangedName = "com.quizgate.ios.stateChanged"
+    public static let stateChangedName = "com.qiyuan.daquxing.stateChanged"
 
     /// 观察者必须被强引用活着。回调里拿到的是裸指针，
     /// 对象先被释放再触发回调就是 use-after-free，表现为随机 EXC_BAD_ACCESS。

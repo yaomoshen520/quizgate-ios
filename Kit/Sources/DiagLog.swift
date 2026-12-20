@@ -50,7 +50,7 @@ public enum DiagLog {
     /// 出 sanitizer 之后的上限。协议里那一列是 512，服务端还会再截一次。
     static let maxCleanChars = 512
 
-    private static let queue = DispatchQueue(label: "com.quizgate.ios.diaglog")
+    private static let queue = DispatchQueue(label: "com.qiyuan.daquxing.diaglog")
 
     /// 单测用的落点覆盖。生产路径永远为 nil，走真实的 App Group 容器。
     /// 没有这枚口子，队列、轮转和 acknowledge 三件事在 CI 里一行都测不到。

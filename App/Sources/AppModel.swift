@@ -253,7 +253,7 @@ final class AppModel: ObservableObject {
         monitor.pathUpdateHandler = { [weak self] path in
             Task { @MainActor in self?.networkPathChanged(path) }
         }
-        monitor.start(queue: DispatchQueue(label: "com.quizgate.ios.path"))
+        monitor.start(queue: DispatchQueue(label: "com.qiyuan.daquxing.path"))
         pathMonitor = monitor
     }
 
@@ -854,7 +854,7 @@ final class AppModel: ObservableObject {
                 var event = Quizgate_UsageEvent()
                 event.eventID = UUID().uuidString
                 event.occurredAtMs = state.nowMs()
-                event.appPackage = "com.quizgate.ios"
+                event.appPackage = "com.qiyuan.daquxing"
                 event.correctCount = reply.correct ? 1 : 0
                 event.wrongCount = reply.correct ? 0 : 1
                 var usage = Quizgate_UsageReportRequest()

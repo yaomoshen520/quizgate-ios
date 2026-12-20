@@ -1,7 +1,7 @@
 name: QuizGate
 
 options:
-  bundleIdPrefix: com.quizgate
+  bundleIdPrefix: com.qiyuan
   deploymentTarget:
     iOS: "16.0"
   createIntermediateGroups: true
@@ -14,7 +14,7 @@ settings:
     DEVELOPMENT_TEAM: ""
     # App Group 和后端地址只在这里定义一次，由各 target 的 Info.plist 用 $(…) 取。
     # 换环境改这两行即可，不要去改 plist。
-    QUIZGATE_APP_GROUP: group.com.quizgate.ios
+    QUIZGATE_APP_GROUP: group.com.qiyuan.daquxing
     QUIZGATE_API_BASE: "https://agreement.pdd88.top:53605"
   configs:
     Debug:
@@ -51,7 +51,7 @@ targets:
     sources: [AppTestsHost]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.quizgate.ios.presentationhost
+        PRODUCT_BUNDLE_IDENTIFIER: com.qiyuan.daquxing.presentationhost
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
 
@@ -70,7 +70,7 @@ targets:
       base:
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/QuizGatePresentationHost.app/QuizGatePresentationHost"
         BUNDLE_LOADER: "$(TEST_HOST)"
-        PRODUCT_BUNDLE_IDENTIFIER: com.quizgate.ios.presentationtests
+        PRODUCT_BUNDLE_IDENTIFIER: com.qiyuan.daquxing.presentationtests
         GENERATE_INFOPLIST_FILE: YES
 
   QuizGateKitTests:
@@ -83,7 +83,7 @@ targets:
       - package: SwiftProtobuf
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.quizgate.ios.kittests
+        PRODUCT_BUNDLE_IDENTIFIER: com.qiyuan.daquxing.kittests
         GENERATE_INFOPLIST_FILE: YES
 
   QuizGate:
@@ -95,7 +95,7 @@ targets:
     info:
       path: App/Info.plist
       properties:
-        CFBundleDisplayName: QuizGate
+        CFBundleDisplayName: 答趣星
         CFBundleShortVersionString: "0.1.0"
         CFBundleVersion: "1"
         UILaunchScreen: {}
@@ -114,11 +114,11 @@ targets:
         # 刻意没加 UIBackgroundModes：那是 legacy background fetch 的口子，
         # BGAppRefreshTask 只需要这一串，多声明一项等于多要一份没人用的后台时间。
         BGTaskSchedulerPermittedIdentifiers:
-          - com.quizgate.ios.rearm
+          - com.qiyuan.daquxing.rearm
         QUIZGATE_APP_GROUP: $(QUIZGATE_APP_GROUP)
         QUIZGATE_API_BASE: $(QUIZGATE_API_BASE)
         CFBundleURLTypes:
-          - CFBundleURLName: com.quizgate.ios
+          - CFBundleURLName: com.qiyuan.daquxing
             CFBundleURLSchemes:
               - quizgate
         # 开发期指向局域网明文 HTTP。上线前必须换成 HTTPS 并删掉这一项，
@@ -127,7 +127,7 @@ targets:
           NSAllowsArbitraryLoads: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.quizgate.ios
+        PRODUCT_BUNDLE_IDENTIFIER: com.qiyuan.daquxing
         CODE_SIGN_ENTITLEMENTS: App/QuizGate.entitlements
         # "1,2" = iPhone + iPad。原来只给 iPhone，同一枚包在 iPad 上装得上但系统是
         # 以兼容模式跑的，SwiftUI 拿到的 size class 永远是 compact，宽屏排版一行都不会生效。
@@ -154,7 +154,7 @@ targets:
     info:
       path: Extensions/Monitor/Info.plist
       properties:
-        CFBundleDisplayName: QuizGate Monitor
+        CFBundleDisplayName: 答趣星时长监控
         CFBundleShortVersionString: "0.1.0"
         CFBundleVersion: "1"
         QUIZGATE_APP_GROUP: $(QUIZGATE_APP_GROUP)
@@ -174,7 +174,7 @@ targets:
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).DeviceActivityMonitorExtension
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.quizgate.ios.monitor
+        PRODUCT_BUNDLE_IDENTIFIER: com.qiyuan.daquxing.monitor
         PRODUCT_NAME: QuizGateMonitor
         CODE_SIGN_ENTITLEMENTS: Extensions/Monitor/Monitor.entitlements
         APPLICATION_EXTENSION_API_ONLY: YES
@@ -191,7 +191,7 @@ targets:
     info:
       path: Extensions/ShieldConfig/Info.plist
       properties:
-        CFBundleDisplayName: QuizGate Shield
+        CFBundleDisplayName: 答趣星屏蔽设置
         CFBundleShortVersionString: "0.1.0"
         CFBundleVersion: "1"
         QUIZGATE_APP_GROUP: $(QUIZGATE_APP_GROUP)
@@ -200,7 +200,7 @@ targets:
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShieldConfigurationExtension
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.quizgate.ios.shieldconfig
+        PRODUCT_BUNDLE_IDENTIFIER: com.qiyuan.daquxing.shieldconfig
         PRODUCT_NAME: QuizGateShieldConfig
         CODE_SIGN_ENTITLEMENTS: Extensions/ShieldConfig/ShieldConfig.entitlements
         APPLICATION_EXTENSION_API_ONLY: YES
@@ -217,7 +217,7 @@ targets:
     info:
       path: Extensions/ShieldAction/Info.plist
       properties:
-        CFBundleDisplayName: QuizGate Shield Action
+        CFBundleDisplayName: 答趣星拦截动作
         CFBundleShortVersionString: "0.1.0"
         CFBundleVersion: "1"
         QUIZGATE_APP_GROUP: $(QUIZGATE_APP_GROUP)
@@ -226,7 +226,7 @@ targets:
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShieldActionExtension
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.quizgate.ios.shieldaction
+        PRODUCT_BUNDLE_IDENTIFIER: com.qiyuan.daquxing.shieldaction
         PRODUCT_NAME: QuizGateShieldAction
         CODE_SIGN_ENTITLEMENTS: Extensions/ShieldAction/ShieldAction.entitlements
         APPLICATION_EXTENSION_API_ONLY: YES
