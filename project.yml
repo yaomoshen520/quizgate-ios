@@ -121,10 +121,10 @@ targets:
           - CFBundleURLName: com.qiyuan.daquxing
             CFBundleURLSchemes:
               - quizgate
-        # 开发期指向局域网明文 HTTP。上线前必须换成 HTTPS 并删掉这一项，
-        # 否则等于把孩子的答题流量明文送出去。
-        NSAppTransportSecurity:
-          NSAllowsArbitraryLoads: true
+        # base 早已是 https://agreement.pdd88.top:53605，这条例外要删：带着
+        # NSAllowsArbitraryLoads 提交会吃 ITMS-90887，且等于把孩子流量明文放行的口子留着。
+        # ATS 走默认严格档；出口合规只用系统 TLS，声明非豁免加密为否。
+        ITSAppUsesNonExemptEncryption: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.qiyuan.daquxing
@@ -163,12 +163,9 @@ targets:
         # 「回调了但上报发不出去」和「根本没回调」在服务端长得一模一样。
         # 只有 Monitor 需要它：另外两个 extension 只往 Outbox 落盘，由主 App 带着地址补发。
         QUIZGATE_API_BASE: $(QUIZGATE_API_BASE)
-        # 主 App 那一项不会传给扩展：每份 Info.plist 各管各的 bundle。
-        # 后端地址现在是公网明文 HTTP，这里缺一次例外，Monitor 的上报就可能整个被 ATS 拦掉，
-        # 而拦掉的样子和「根本没回调」在服务端一模一样。
-        # （ATS 到底按 App 还是按扩展生效我没拿到官方原文，属推断；补上这一项两种情况都安全。）
-        NSAppTransportSecurity:
-          NSAllowsArbitraryLoads: true
+        # 主 App 那一项不会传给扩展：每份 Info.plist 各管各的 bundle，所以 apiBase 要在上面重复。
+        # ATS 不再开例外（base 早已是 HTTPS）：带着 NSAllowsArbitraryLoads 提审会吃 ITMS-90887。
+        # （ATS 到底按 App 还是按扩展生效我没拿到官方原文，属推断；两档都走默认严格档。）
         NSExtension:
           NSExtensionPointIdentifier: com.apple.deviceactivity.monitor-extension
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).DeviceActivityMonitorExtension
