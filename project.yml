@@ -15,7 +15,9 @@ settings:
     # App Group 和后端地址只在这里定义一次，由各 target 的 Info.plist 用 $(…) 取。
     # 换环境改这两行即可，不要去改 plist。
     QUIZGATE_APP_GROUP: group.com.qiyuan.quizstar
-    QUIZGATE_API_BASE: "https://agreement.pdd88.top:53605"
+    # 临时（本机联调包，测完 revert 回 https://agreement.pdd88.top:53605）：
+    # 亲子后端此刻只在 PC 的 8083 上跑，生产那台没上线也不许上。
+    QUIZGATE_API_BASE: "http://192.168.1.76:8083"
   configs:
     Debug:
       SWIFT_OPTIMIZATION_LEVEL: "-Onone"
@@ -134,6 +136,15 @@ targets:
         # 亲子任务要孩子自己拍一张交上去（不是从相册挑，见 PhotoCapture 的注释）。
         # 这句话会原样出现在系统弹框里，所以写的是"拍给谁看"，不是"我们需要相机权限"。
         NSCameraUsageDescription: 拍照交亲子任务：照片只在这一台手机和家长之间加密传递
+        # 临时（随上面那行地址一起 revert）：本机后端是明文 http，ATS 默认严格档会当场掐掉，
+        # 表现是"界面静静写着暂时连不上"而根因在网络策略，最难归因，所以这枚测试包先放开。
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        # 联调地址落在本机所在网段（192.168.1.76）。iOS 14+ 对"往局域网里的机器发连接"有一道
+        # 本地网络授权，缺这句时弹框只有系统默认文案、点了"不允许"以后请求全部静默失败——
+        # 和"后端根本没起"长得一模一样。（这道闸到底是不是普通 URLSession 单播也触发，属推断，
+        # 没拿到原文；但这句不是临时项：上线的 base 是公网地址用不到它，留着也不影响审核。）
+        NSLocalNetworkUsageDescription: 连到家里的电脑，把答题和闸门记录对上
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.qiyuan.quizstar
@@ -176,8 +187,11 @@ targets:
         # 只有 Monitor 需要它：另外两个 extension 只往 Outbox 落盘，由主 App 带着地址补发。
         QUIZGATE_API_BASE: $(QUIZGATE_API_BASE)
         # 主 App 那一项不会传给扩展：每份 Info.plist 各管各的 bundle，所以 apiBase 要在上面重复。
-        # ATS 不再开例外（base 早已是 HTTPS）：带着 NSAllowsArbitraryLoads 提审会吃 ITMS-90887。
-        # （ATS 到底按 App 还是按扩展生效我没拿到官方原文，属推断；两档都走默认严格档。）
+        # 临时（与主 App 那两行同批 revert）：Monitor 自己发心跳与闸门事件，后端此刻是明文 http，
+        # 不给这条例外就会变成"计时不涨、上报全哑"，和"扩展根本没被唤起"长得一模一样。
+        # （ATS 到底按 App 还是按扩展生效我没拿到官方原文，属推断；所以两档一起放开才判得清。）
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
         NSExtension:
           NSExtensionPointIdentifier: com.apple.deviceactivity.monitor-extension
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).DeviceActivityMonitorExtension
