@@ -1564,6 +1564,10 @@ message GetProfileReply {
   int32 display_name_max = 6;
   // 绑定的找回邮箱。空串＝没绑，找回密码这条路走不了，界面要把这一件事说清楚。
   string email = 7;
+  // 派生读数（零新列）：昵称没改过（还是注册时退回的账号名）**且**头像还是注册发的那一张
+  // 默认脸。免登开户的账号天生就是这副样子，首页拿它决定要不要挂"完善头像昵称"那一条；
+  // 判据由服务端算，客户端不重推——hashCode 那一半客户端根本算不出来。
+  bool needs_completion = 8;
 }
 
 // 绑定/修改找回邮箱。改邮箱不会自动改口令，也不会踢掉已登录的会话——
@@ -2004,6 +2008,10 @@ message MpLoginReply {
   // 拿到 bad-code 要知道必须重新 wx.login 再取一枚（code 是一次性的，重试同一枚必然再失败），
   // 拿到 retry 才可以原样再试一次。字段号底账：本消息在加这一条之前最大用到 5。
   string status = 6;
+  // 命中那个账号的名字。免登命中这一路以前不带名字，客户端只能把 loginName 存成空——
+  // "完善头像昵称"的判据和网页版登录提示都要这个基准。开户那条路（mp-provision）早就有这一格，
+  // 这里把同形状补齐。字段号底账：本消息在加这一条之前最大用到 6。
+  string username = 7;
 }
 
 message MpBindRequest {
@@ -2014,4 +2022,344 @@ message MpBindReply {
   // 回执重新读一遍现值（和 saveMode 同一个口径），而不是把"我刚才想写什么"原样吐回去。
   // 界面据此说"这个微信号现在真的认得你了"。
   bool bound = 1;
+}
+
+// ----------------------------------------------------------------------------
+// 免登第三条路：一票开户。票据还是那张 600 秒一次性票据，但这一发替家长把号建了。
+// 三道闸一个不少：自助开关（invite_required）、注册码一次一用（consumeInvite）、
+// 邀请积分与代理归属（creditInviter + attributeAndBind）——走的就是 /parent/register
+// 那段代码，这里只是替"扫码进来的人"把表单填了。
+// ----------------------------------------------------------------------------
+
+message MpProvisionRequest {
+  // mp-login 发的那张票据。一次性：这一发成功或失败它都被烧掉，失败要重新扫码。
+  string ticket = 1;
+  // 可空。不填＝替他当场取一枚自助码（吃到自助开关那道闸）；填了＝用别人给过的码。
+  string invite_code = 2;
+  // 可空。代理归属，语义与 /parent/register 完全一致。
+  string agent_code = 3;
+}
+
+message MpProvisionReply {
+  // true 才有令牌。false 时只有 status 有意义。
+  bool bound = 1;
+  string parent_token = 2;
+  // 新号必然零孩子，但保持与 mp-login 同形：首页拿同一段装配逻辑直接用。
+  repeated ChildSummary children = 3;
+  string role = 4;
+  // bad-ticket / disabled / gate-closed / failed / username-taken。
+  // gate-closed 时界面要退回绑定页（管理员亲手关了自助，那道闸不能在这里被绕开）。
+  string status = 5;
+  // 建出来的账号名。家长要拿它去网页版/安卓端登第一次，第一次就得设口令——
+  // 这里不告诉他账号名，那扇门对他就是关着的。
+  string username = 6;
+}
+
+message SetFirstPasswordRequest {
+  string new_password = 1;
+}
+
+message SetFirstPasswordReply {
+  string parent_token = 1;
+}
+
+// ==================================================================
+// 亲子板块（心愿契约 / 家庭任务 / 拍照验收 / 年度相册）
+// 设计真源：D:/xuexi/ui-redesign/crypto-data-model.md v0.3
+//
+// 这一段的共同约定：所有 *_ct / CipherEnvelope 字段服务端**只搬不读**。
+// 服务端能推进状态机靠的是明文计数（target_count/done_count/seq）与时间戳，
+// 内容（心愿文字、奖励、照片、驳回理由）对服务端是密文——这是"照片经服务器中转
+// 但服务端读不出"这条对外承诺在协议层的形状，别在后续加任何明文字段。
+// ==================================================================
+
+// 通用密文信封。aad 由客户端构造、服务端原样回传：解密时它绑着
+// "v1|表名|行号|字段|密钥版本"，换行/重放会解不开（v0.2 之前缺这格）。
+message CipherEnvelope {
+  string alg = 1;          // "xchacha20poly1305-ietf" | "x25519-sealedbox"
+  bytes nonce = 2;         // 24B（sealedbox 可空）
+  bytes ct = 3;            // 密文 || 16B tag
+  bytes aad = 4;
+  uint32 key_version = 5;
+}
+
+// 一台设备的两把钥匙：X25519 收 FMK 的信封用，ed25519 签"我上传了哪一版密文"用。
+// 少了后者，端到端只保证服务端读不出内容，挡不住服务端把 blob 指到别处。
+message DeviceKeyBundle {
+  bytes dh_pub_key = 1;
+  bytes sign_pub_key = 2;
+  string key_fp = 3;       // 人类可读指纹（配对时肉眼核对，学 Ente 的 Verification ID）
+}
+
+message FamilyKeyBundle {
+  string kdf_alg = 1;      // 固定 "argon2id-moderate"；参数变了必须换名，否则旧行永久解不开
+  bytes kdf_salt = 2;
+  uint32 kdf_mem_kib = 3;
+  uint32 kdf_iters = 4;
+  uint32 kdf_parallel = 5;
+  CipherEnvelope recovery_ct = 6;   // AEAD(recoveryKey, FMK)
+}
+
+// —— 家庭密钥与设备配对 ——
+
+message SetupFamilyRequest {
+  FamilyKeyBundle keys = 1;
+  // 信任根＝建家庭那一刻的这台家长设备（后台网页或家长 App）。它必须在同一次调用里入网：
+  // 之后每一台新设备都要"任一 ACTIVE 持钥者批准"，而那一刻唯一的持钥者就是它自己。
+  DeviceKeyBundle root = 2;
+  CipherEnvelope root_envelope = 3;   // sealed_box(本机 dh 公钥, FMK)——客户端自己封给自己
+}
+
+message SetupFamilyReply {
+  bool created = 1;
+  bool already_setup = 2;  // 重复调用不重建：覆盖恢复包＝把这个家庭永久锁死
+  string message = 3;
+  string recovery_qr = 4;  // 24 词的二维码载荷（客户端自己编码，服务端只回显一次）
+}
+
+message RegisterDeviceKeysRequest {
+  string device_id = 1;
+  DeviceKeyBundle keys = 2;
+}
+
+message RegisterDeviceKeysReply {
+  bool pending_approval = 1;
+  string pair_code = 2;    // 6 位，配对窗口内有效
+  string key_fp = 3;
+  string message = 4;
+  // 服务端那一行的数字 id。§5.3 摘要里 deviceId 这一格必须与它逐字相同——
+  // 家长端是从 contract_checkin.submitter_device_id 反读它来重建摘要再验签的。
+  // 12-22 接 iOS 提交链时才发现设备侧拿不到这串（EnrollReply 也没有），等于签了一个对不上的字段。
+  string device_id = 5;
+}
+
+message ApproveDeviceRequest {
+  string device_id = 1;
+  string actor_kind = 3;   // DEVICE | PARENT，与 device_id 一起定位持钥者
+  string pair_code = 2;
+  CipherEnvelope device_envelope = 4;   // sealed_box(新设备 dh 公钥, FMK)
+}
+
+message ApproveDeviceReply {
+  bool approved = 1;
+  string message = 2;
+}
+
+message FamilyDevice {
+  string device_id = 1;
+  string actor_kind = 7;   // DEVICE（孩子机）| PARENT（家长台）——界面要分得清这两类
+  string device_name = 2;
+  string role = 3;         // ROOT | MEMBER
+  string state = 4;        // PENDING | ACTIVE | REVOKED
+  string key_fp = 5;
+  int64 enrolled_at_ms = 6;
+}
+
+// 空请求体也要有一条消息占位：TS 侧 rpc() 与安卓两端都按"一个接口一对 schema"生成，
+// 省掉它就会出现"这个接口没有请求类型"的分叉写法。
+message ListFamilyDevicesRequest {}
+
+message ListFamilyDevicesReply {
+  repeated FamilyDevice devices = 1;
+  bool family_ready = 2;   // 没建过家庭密钥时界面要能说"先备份恢复码"，而不是给一个空列表
+}
+
+message RevokeDeviceRequest {
+  string device_id = 1;
+  string actor_kind = 2;   // DEVICE | PARENT
+}
+
+message RevokeDeviceReply {
+  bool revoked = 1;
+  string message = 2;      // 必须如实说"吊销追不回已下发的密钥"，不写"所有数据已失效"
+}
+
+// —— 契约与任务 ——
+
+message Contract {
+  string id = 1;
+  string child_id = 2;
+  string mode = 3;         // WISH | CHORE
+  string state = 4;        // PENDING_CONDITION|ACTIVE|AWAITING_FULFILLMENT|FULFILLED|EXPIRED|CANCELLED
+  uint32 target_count = 5;
+  uint32 done_count = 6;   // 明文：服务端靠它推进状态机
+  int64 due_at_ms = 7;
+  CipherEnvelope collection_key_ct = 8;   // AEAD(FMK, CK)
+  CipherEnvelope payload_ct = 9;          // AEAD(CK, {title,reward,note})
+  int64 created_at_ms = 10;
+}
+
+message CreateContractRequest {
+  string child_id = 1;
+  string mode = 2;
+  uint32 target_count = 3;
+  int64 due_at_ms = 4;
+  CipherEnvelope collection_key_ct = 5;
+  CipherEnvelope payload_ct = 6;
+}
+
+message CreateContractReply {
+  bool created = 1;
+  string contract_id = 2;
+  string message = 3;
+}
+
+message SetContractConditionRequest {
+  string contract_id = 1;
+  uint32 target_count = 2;
+  int64 due_at_ms = 3;
+  CipherEnvelope payload_ct = 4;   // 家长改条件时标题/奖励可能重写，密文整包替换
+}
+
+message SetContractConditionReply {
+  bool ok = 1;
+  string state = 2;
+  string message = 3;
+}
+
+message CancelContractRequest { string contract_id = 1; }
+
+message CancelContractReply { bool ok = 1; string message = 2; }
+
+message ListContractsRequest {
+  string child_id = 1;
+  bool include_finished = 2;
+}
+
+message ListContractsReply {
+  repeated Contract contracts = 1;
+}
+
+// —— 照片密文与打卡 ——
+
+// 上传前先登记这一版密文的身份：file_id 与 cipher_sha256 都会被写进客户端签名，
+// 事后换内容＝签名对不上。服务端不得自行重算后覆盖这些字段。
+message RegisterPhotoRequest {
+  string contract_id = 1;
+  string file_id = 2;          // 16B 随机的 hex，明文，用于把原图与缩略图绑到同一提交
+  string kind = 3;             // PHOTO | THUMB
+  uint32 chunk_count = 4;
+  uint64 cipher_size = 5;
+  string cipher_sha256 = 6;
+}
+
+message RegisterPhotoReply {
+  bool created = 1;
+  string blob_id = 2;
+  string upload_url = 3;       // 本地 spool 的受限上传路径；换 COS 时只改这里的语义
+  int64 expires_at_ms = 4;     // 服务端承诺的删除时刻，界面要念给家长听
+  string message = 5;
+}
+
+message CreateCheckinRequest {
+  string contract_id = 1;
+  uint32 seq = 2;
+  string blob_id = 3;
+  string thumb_blob_id = 4;
+  string phash = 5;
+  int64 captured_at_ms = 6;
+  CipherEnvelope caption_ct = 7;
+  bytes submit_sig = 8;        // 设备 ed25519 对 §5.3 摘要的签名；服务端只存不看
+  // 这一版照片密钥的包裹：AEAD(CK, FK)，封法见 §5.1 与黄金值表 fk_wrap.*。
+  // 少了它，家长拿到密文也永远解不开——12-22 写 iOS 全链时才发现整条路上没有这一格。
+  CipherEnvelope fk_ct = 9;
+}
+
+message CreateCheckinReply {
+  bool created = 1;
+  string checkin_id = 2;
+  uint32 done_count = 3;
+  string state = 4;
+  string message = 5;
+}
+
+message ReviewCheckinRequest {
+  string checkin_id = 1;
+  bool accept = 2;
+  CipherEnvelope reason_ct = 3;
+}
+
+message ReviewCheckinReply {
+  bool ok = 1;
+  uint32 done_count = 2;
+  string state = 3;
+  bool photo_deleted = 4;      // 验收即删：这一格要如实回，界面才敢写"照片已删除"
+  string message = 5;
+}
+
+message ListPendingReviewRequest { string child_id = 1; }
+
+message PendingReview {
+  string checkin_id = 1;
+  string contract_id = 2;
+  uint32 seq = 3;
+  string blob_id = 4;
+  string thumb_blob_id = 5;
+  string cipher_sha256 = 6;    // 客户端拿它重建 sigMsg 验签，所以必须随列表回传
+  string thumb_cipher_sha256 = 7;
+  bytes submit_sig = 8;
+  string submitter_device_id = 9;
+  int64 captured_at_ms = 10;
+  int64 received_at_ms = 11;
+  CipherEnvelope caption_ct = 12;
+  // 家长端拿这两个 file_id 去拼下载路径。file_id 是客户端算的、也是签名覆盖的那一格，
+  // 所以列表必须把它带回去——缺了就只能让客户端再问一次服务端"这张图到底登记过没有"。
+  string file_id = 13;
+  string thumb_file_id = 14;
+  // 这一张的删除时刻。72 小时是**每张**各自算的，界面上那句"还剩多久"必须读它，
+  // 不能拿"提交时间 + 一个前端写死的 72"去倒推——那和后端配置的 TTL 会分叉。
+  int64 expires_at_ms = 15;
+  // 家长端解这一张图必需的密钥包裹：列表不给，界面就只能显示"有这张照片"而永远打不开它。
+  CipherEnvelope fk_ct = 16;
+}
+
+message ListPendingReviewReply {
+  repeated PendingReview items = 1;
+  int32 expiring_soon = 2;     // 72 小时窗口里快超时的数量——家长"忘记兑现"的那一格就靠它
+}
+
+message CreateFulfillmentRequest {
+  string contract_id = 1;
+  string blob_id = 2;
+  string thumb_blob_id = 3;
+  bytes submit_sig = 4;
+  CipherEnvelope note_ct = 5;
+  CipherEnvelope fk_ct = 6;      // 合影密钥的包裹；兑现那张要长期留在相册里，没有它就等于丢了
+}
+
+message CreateFulfillmentReply {
+  bool ok = 1;
+  string state = 2;
+  string message = 3;
+}
+
+// —— 密文搬运（裸字节走 HTTP，不进 protobuf：信封本身已是密文，再包一层只会白涨体积）——
+
+message UploadBlobReply {
+  bool stored = 1;
+  uint64 written_bytes = 2;
+  string message = 3;
+}
+
+// —— 年度相册（只回索引，合成在各端本地做，不上传成品）——
+
+message ListAlbumRequest {
+  string child_id = 1;
+  int32 year = 2;
+}
+
+message AlbumEntry {
+  string id = 1;
+  string type = 2;             // CHECKIN | FULFILLMENT
+  string contract_id = 3;
+  int64 occurred_at_ms = 4;
+  string thumb_blob_id = 5;
+  bool photo_available = 6;    // false＝原图已按 TTL 删除，界面要念"这条只留了记录"
+  CipherEnvelope caption_ct = 7;
+  string file_id = 8;          // photo_available 为 true 时靠它去补拉密文
+  CipherEnvelope fk_ct = 9;    // 原图还在时才给：家长端要解这一格才看得到图
+}
+
+message ListAlbumReply {
+  repeated AlbumEntry entries = 1;
 }

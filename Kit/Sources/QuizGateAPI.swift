@@ -91,6 +91,37 @@ public final class QuizGateAPI {
         _ = group.wait(timeout: .now() + .milliseconds(waitMs))
     }
 
+    /// 密文进出的两条路（`/api/{parent|device}/family/blob/{fileId}`）。
+    ///
+    /// 这一条**不能**复用 `postRaw`：上传回来的不是 protobuf 而是空体，下载回来的
+    /// content-type 是 `application/octet-stream`——`checked()` 那三道闸会把它们判成
+    /// "回的不是 protobuf"，于是照片永远传不上去。字节本身已经是 AEAD 输出，
+    /// 再套一层信封只会白涨体积，所以服务端也是裸字节（FamilyBlobApi 为此单独开了一类）。
+    public func putBlob(_ path: String, token: String?, body: Data) async throws {
+        let (data, response) = try await transmit(path, token: token, body: body, method: "POST")
+        let receipt = try decode(data: data, response: response, path: path, reply: Quizgate_UploadBlobReply.self)
+        guard receipt.stored, receipt.writtenBytes == UInt64(body.count) else {
+            throw ReportUnavailable(message: "照片上传回执与发送长度不符")
+        }
+    }
+
+    public func getBlob(_ path: String, token: String?, maxBytes: Int) async throws -> Data {
+        guard let url = URL(string: "\(base)/api/device/\(path)") else {
+            throw ReportUnavailable(message: "后端地址非法：\(base)")
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        if let token, !token.isEmpty {
+            request.setValue(token, forHTTPHeaderField: Self.tokenHeader)
+        }
+        let (data, response) = try await session.data(for: request)
+        try checkedStatus(data: data, response: response, path: path)
+        guard data.count <= maxBytes else {
+            throw ReportUnavailable(message: "\(path) 密文 \(data.count) 字节，超过登记时的 \(maxBytes)")
+        }
+        return data
+    }
+
     // MARK: - 内部
 
     /// 这一类失败共同点：**请求可能原样发出去就能成**——不是服务端拒了，是链路/策略
@@ -109,7 +140,7 @@ public final class QuizGateAPI {
     /// 一次传输 = 最多三趟。第 2、3 趟之前重建会话，间隔 0.6s / 2.0s。
     /// 三趟是上限而不是循环到成功：心跳每 30 秒本来就会重来，这里无限重试只会把一次
     /// 真断网变成一屏看不完的日志。
-    private func transmit(_ path: String, token: String?, body: Data) async throws
+    private func transmit(_ path: String, token: String?, body: Data, method: String = "POST") async throws
         -> (Data, URLResponse) {
         var lastError: Error?
         for attempt in 0..<3 {
@@ -119,7 +150,7 @@ public final class QuizGateAPI {
                 try? await Task.sleep(nanoseconds: UInt64(back * 1_000_000_000))
             }
             do {
-                let request = try makeRequest(path, token: token, body: body)
+                let request = try makeRequest(path, token: token, body: body, method: method)
                 return try await session.data(for: request)
             } catch {
                 guard let code = (error as? URLError)?.code,
@@ -143,19 +174,36 @@ public final class QuizGateAPI {
         return "\(url.localizedDescription)（code=\(url.code.rawValue)）"
     }
 
-    private func makeRequest(_ path: String, token: String?, body: Data) throws -> URLRequest {
+    private func makeRequest(_ path: String, token: String?, body: Data,
+                             method: String = "POST") throws -> URLRequest {
         guard let url = URL(string: "\(base)/api/device/\(path)") else {
             throw ReportUnavailable(message: "后端地址非法：\(base)")
         }
         var request = URLRequest(url: url)
-        request.httpMethod = "POST"
+        request.httpMethod = method
         request.httpBody = body
-        request.setValue(Self.contentType, forHTTPHeaderField: "Content-Type")
+        // 密文那两条路走 octet-stream：类级 consumes=application/x-protobuf 会把 GET 判成 415，
+        // 这一格是接服务端 FamilyBlobApi 时真跑出来的，不是推断。
+        if method != "GET" {
+            request.setValue(path.contains("/blob/") ? "application/octet-stream" : Self.contentType, forHTTPHeaderField: "Content-Type")
+        }
         request.setValue(Self.contentType, forHTTPHeaderField: "Accept")
         if let token, !token.isEmpty {
             request.setValue(token, forHTTPHeaderField: Self.tokenHeader)
         }
         return request
+    }
+
+    /// 只判状态码，不判 content-type：密文那两条路的应答本来就不是 protobuf。
+    private func checkedStatus(data: Data, response: URLResponse, path: String) throws {
+        let status = (response as? HTTPURLResponse)?.statusCode ?? -1
+        switch status {
+        case 200...299: return
+        case 401, 403:
+            throw ReportUnavailable(message: "\(path) 认定令牌无效（http=\(status)）", needsReenroll: true)
+        default:
+            throw ReportUnavailable(message: "\(path) 被拒（http=\(status)）")
+        }
     }
 
     private func decode<Reply: Message>(data: Data, response: URLResponse,

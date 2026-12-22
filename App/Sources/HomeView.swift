@@ -58,6 +58,9 @@ struct HomeView: View {
         .navigationDestination(isPresented: $showSettings) {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Space.s4) {
+                    // 亲子任务放这屏的第一条：首页那 5 段的段序是跨端契约钉住的（视觉契约 §3），
+                    // 多塞一张卡等于改段序；而这一屏本来就是"要去做的那件事"那张清单。
+                    NavigationLink("我的任务（拍照交作业）") { FamilyTaskView(model: model) }
                     NavigationLink("设置系统守护与选择应用") { SetupView().environmentObject(model) }
                     // 严格模式单独一条，不塞进引导：引导是"一次走完"，这四格是"随时会回来拨"。
                     NavigationLink("严格模式（防卸载 / 防装 / 锁时间 / 锁账户）") {

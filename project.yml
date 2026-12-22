@@ -23,6 +23,9 @@ settings:
       SWIFT_OPTIMIZATION_LEVEL: "-O"
 
 packages:
+  Sodium:
+    url: https://github.com/jedisct1/swift-sodium
+    exactVersion: "0.12.0"
   SwiftProtobuf:
     url: https://github.com/apple/swift-protobuf
     from: "1.28.0"
@@ -39,6 +42,7 @@ targets:
       - path: Kit/Sources
     dependencies:
       - package: SwiftProtobuf
+      - package: Sodium
     settings:
       base:
         PRODUCT_NAME: QuizGateKit
@@ -125,6 +129,9 @@ targets:
         # NSAllowsArbitraryLoads 提交会吃 ITMS-90887，且等于把孩子流量明文放行的口子留着。
         # ATS 走默认严格档；出口合规只用系统 TLS，声明非豁免加密为否。
         ITSAppUsesNonExemptEncryption: false
+        # 亲子任务要孩子自己拍一张交上去（不是从相册挑，见 PhotoCapture 的注释）。
+        # 这句话会原样出现在系统弹框里，所以写的是"拍给谁看"，不是"我们需要相机权限"。
+        NSCameraUsageDescription: 拍照交亲子任务：照片只在这一台手机和家长之间加密传递
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.qiyuan.quizstar
