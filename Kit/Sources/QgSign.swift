@@ -42,7 +42,7 @@ public enum QgSign {
     public static func verify(publicRaw: Data, message: Data, signature: Data) -> Bool {
         guard publicRaw.count == publicBytes, signature.count == signatureBytes else { return false }
         guard let peer = try? Curve25519.Signing.PublicKey(rawRepresentation: publicRaw) else { return false }
-        return peer.isValidSignature(signature, signedData: message)
+        return peer.isValidSignature(signature, for: message)
     }
 
     /// 固定种子 → 钥匙。生产路径不用它（生产用 `KeyPair()`），只有对表测试需要：

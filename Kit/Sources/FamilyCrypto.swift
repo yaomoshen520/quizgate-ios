@@ -39,9 +39,26 @@ public enum QgCrypto {
 
     // MARK: HKDF
 
-    /// HKDF-SHA256(ikm, info, salt=32 个零)，取 32 字节。表里 `hkdf.*` 那几行就是它。
+    /// HKDF-SHA256(ikm, info, salt)，取 32 字节。表里 `hkdf.*` 那几行就是它。
+    ///
+    /// 手写而不调 CryptoKit 的 `HKDF<SHA256>`：那个静态方法的标签随 SDK 版本变（16 的 SDK 上
+    /// 直接报 "has no member"），而这一层拆开来就是两轮 HMAC，没有值得交给系统的部分。
+    /// salt 写 32 个零和表里写的空串是同一把 HMAC 密钥——两者都零填充到 64 字节的 block，实测同值。
     public static func hkdf(ikm: SymmetricKey, info: Data, length: Int = 32) -> SymmetricKey {
-        HKDF<SHA256>.deriveSecretKey(ikm: ikm, salt: Data(repeating: 0, count: 32), info: info, outputByteCount: length)
+        let ikmBytes = ikm.withUnsafeBytes { Data($0) }
+        let prk = Data(HMAC<SHA256>.authenticationCode(
+            for: ikmBytes, using: SymmetricKey(data: Data(repeating: 0, count: 32))))
+        let prkKey = SymmetricKey(data: prk)
+        var okm = Data()
+        var previous = Data()
+        var counter: UInt8 = 1
+        while okm.count < length {
+            previous = Data(HMAC<SHA256>.authenticationCode(
+                for: previous + info + Data([counter]), using: prkKey))
+            okm += previous
+            counter += 1
+        }
+        return SymmetricKey(data: Data(okm.prefix(length)))
     }
 
     private static let sodium = Sodium()

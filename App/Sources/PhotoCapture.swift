@@ -42,8 +42,10 @@ final class PhotoCapture: NSObject, AVCapturePhotoCaptureDelegate {
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized:
             break
-        case .notDetermined where await AVCaptureDevice.requestAccess(for: .video):
-            break
+        case .notDetermined:
+            guard await AVCaptureDevice.requestAccess(for: .video) else {
+                throw CaptureError.deniedOrRestricted
+            }
         default:
             throw CaptureError.deniedOrRestricted
         }
