@@ -70,6 +70,7 @@ targets:
       - target: QuizGatePresentationHost
       - target: QuizGateKit
       - package: SwiftProtobuf
+      - package: Sodium
     settings:
       base:
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/QuizGatePresentationHost.app/QuizGatePresentationHost"
@@ -85,6 +86,7 @@ targets:
     dependencies:
       - target: QuizGateKit
       - package: SwiftProtobuf
+      - package: Sodium
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.qiyuan.quizstar.kittests
@@ -151,7 +153,10 @@ targets:
       # 静态库不会把自己的依赖带给链接它的 bundle：QuizGateKit 里那些 import SwiftProtobuf
       # 的代码编得过（.a 不解析外部符号），一旦链进 bundle 就在 ld 阶段炸。
       # 所以每个真正产出 bundle 的目标都得自己声明这枚包 —— 三个 extension 同理。
+      # Sodium 是同一格：FamilyCrypto/FamilyPairing 在 Kit 里 import 了它，只写 Kit 那一侧
+      # 就是 12-22 那轮 ld 报 "Undefined symbols for architecture arm64" 的落点。
       - package: SwiftProtobuf
+      - package: Sodium
 
   QuizGateMonitor:
     type: app-extension
@@ -186,6 +191,7 @@ targets:
     dependencies:
       - target: QuizGateKit
       - package: SwiftProtobuf
+      - package: Sodium
 
   QuizGateShieldConfig:
     type: app-extension
@@ -212,6 +218,7 @@ targets:
     dependencies:
       - target: QuizGateKit
       - package: SwiftProtobuf
+      - package: Sodium
 
   QuizGateShieldAction:
     type: app-extension
@@ -238,6 +245,7 @@ targets:
     dependencies:
       - target: QuizGateKit
       - package: SwiftProtobuf
+      - package: Sodium
 
 schemes:
   # 每个 target 单独一枚 scheme，CI 就能逐 target 编一遍：

@@ -285,6 +285,13 @@ jobs:
             tail -25 build-device.clean.log | sed -e "s/::/--/g" -e "s/^/::error::device编译兜底尾 /"
           fi
           head -8 /tmp/errs.txt | sed -e "s/::/--/g" -e "s/^/::error::device编译 /" || true
+          # ld 那句 "Undefined symbols for architecture arm64:" 里**没有符号名**：符号名在它
+          # 下面几行的缩进里（`"_xxx", referenced from:`），而上面那条 grep 只命中那句头。
+          # 后果就是 12-22 那轮我们只拿到"缺符号"三个字，看不出缺哪个，白排一轮。
+          # 这里单独把那一块揪出来，只留带引号的符号行。
+          grep -A 14 "Undefined symbols for architecture" build-device.clean.log \
+            | sed -E 's/^[[:space:]]+//; s/::/--/g' | grep '^"' | sort -u \
+            | head -10 | sed -e "s/^/::error::device缺符号 /" || true
           echo "BUILD EXIT=$status"
           exit "$status"
 
