@@ -2153,6 +2153,11 @@ message FamilyDevice {
   string state = 4;        // PENDING | ACTIVE | REVOKED
   string key_fp = 5;
   int64 enrolled_at_ms = 6;
+  // 这台设备绑的是哪个孩子档案。**孩子端递心愿时必须知道它**：§5.1 把 CK 的 AAD 钉成
+  // `qg-ck-v1|<child_id>`，而家长端是拿**服务端那一行**的 child_id 去解的——孩子自己不知道，
+  // 封出来的心愿家长当场解不开，界面只能显示一句"读不出标题"。
+  // 0/空＝这台设备还没绑到任何孩子名下，此时提不了心愿（界面要能说这一句，而不是给一个空表单）。
+  string child_id = 8;
 }
 
 // 空请求体也要有一条消息占位：TS 侧 rpc() 与安卓两端都按"一个接口一对 schema"生成，
@@ -2187,6 +2192,13 @@ message Contract {
   CipherEnvelope collection_key_ct = 8;   // AEAD(FMK, CK)
   CipherEnvelope payload_ct = 9;          // AEAD(CK, {title,reward,note})
   int64 created_at_ms = 10;
+  // 下一条打卡的序号，**只能由服务端算**（这一条的 max(seq)+1）。
+  // 孩子端不许再拿 done_count 推：done_count 只在家长验收那一刻 +1，交出去还没验收的那几张
+  // 它一格都不动 ⇒ 用它推序号，第二张照片必然撞上"序号不对"（12-23 真机就是卡在这）。
+  uint32 next_seq = 11;
+  // 待家长判的那几张，同样只能服务端说：驳回的那一条还占着 seq，所以
+  // 「next_seq - 1 - done_count」会把驳回算成待验收，端上自己推就多报一张"还在路上"。
+  uint32 pending_count = 12;
 }
 
 message CreateContractRequest {

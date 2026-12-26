@@ -13,6 +13,21 @@ import UserNotifications
 final class AppModel: ObservableObject {
 
     @Published var state = SharedState()
+    @Published private(set) var familyLink: String?
+    private var nextFamilyAttempt = Date.distantPast
+    private var preparingFamily = false
+
+    private func prepareFamilyLink() async {
+        guard let api, let token = state.deviceToken, let code = state.bindCode, !code.isEmpty,
+              !state.deviceBound, !preparingFamily, Date() >= nextFamilyAttempt else { return }
+        preparingFamily = true
+        defer { preparingFamily = false }
+        let extra = try? await FamilyPairing.prepare(api: api, token: token, store: DeviceKeyStore())
+        guard token == state.deviceToken, !state.deviceBound else { return }
+        familyLink = extra.map { code + "-" + $0 }
+        nextFamilyAttempt = Date().addingTimeInterval(extra == nil ? 120 : 600)
+    }
+
     @Published var busy = false
     @Published var banner: String?
     @Published var question: Quizgate_Question?
@@ -372,6 +387,7 @@ final class AppModel: ObservableObject {
             )
             state.deviceToken = reply.deviceToken
             state.bindCode = reply.bindCode
+            nextFamilyAttempt = .distantPast
             applyServerTime(reply.serverTimeMs)
             persist()
             // 登记通了就把那句"连不上"擦掉。少了这一行，重试成功后横幅还挂在那儿，
@@ -379,6 +395,7 @@ final class AppModel: ObservableObject {
             banner = nil
             // 令牌和绑定码的值一律不落进日志：这一本是要出门的，
             // 而绑定码在家长认领完成之前就是这台机器的凭据。
+            await prepareFamilyLink()
             DiagLog.record("api", "登记成功，已拿到设备令牌", nowMs: state.nowMs())
         } catch let error as ReportUnavailable {
             banner = error.message
@@ -651,6 +668,7 @@ final class AppModel: ObservableObject {
             )
             applyServerTime(reply.serverTimeMs)
             state.deviceBound = reply.deviceBound
+            if reply.deviceBound { familyLink = nil }
             // 萌宠与装扮槽位 12-17 起 iOS 不再消费（`activePet` / `wornOutfit` 随形象一起删）。
             // 服务端回包里还带着它们，是给 Android 用的，这里不接就是零成本。
             AppGroup.defaults?.set(reply.logUploadMode.rawValue, forKey: "quizgate.logUploadMode")
@@ -669,6 +687,7 @@ final class AppModel: ObservableObject {
             persist()
             promptForShield()
             logHeartbeat(reply.ruleChanged)
+            await prepareFamilyLink()
             await flushOutbox()
             await flushLogs()
             // 放在两次 flush 之后、而不是 flushOutbox 里面：那条函数有四个提前 return
@@ -681,6 +700,7 @@ final class AppModel: ObservableObject {
                 state.deviceBound = false
                 achievement = nil
                 state.bindCode = nil
+                familyLink = nil
                 persist()
                 await enrollIfNeeded()
             }

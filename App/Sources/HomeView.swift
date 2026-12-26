@@ -1,4 +1,6 @@
 import SwiftUI
+import CoreImage
+import CoreImage.CIFilterBuiltins
 import QuizGateKit
 
 /// 孩子平时看到的那一屏。
@@ -7,6 +9,13 @@ import QuizGateKit
 /// Android 是无障碍一秒一秒累出来的，iOS 拿不到前台 App，
 /// 时长只能由聚合阈值事件推算，精度上限就是阈值粒度。显示到秒是在骗孩子。
 struct HomeView: View {
+    static func linkImage(_ link: String) -> CGImage? {
+        let filter = CIFilter.qrCodeGenerator()
+        filter.message = Data(link.utf8)
+        guard let output = filter.outputImage else { return nil }
+        return CIContext().createCGImage(output, from: output.extent)
+    }
+
     @EnvironmentObject var model: AppModel
     @Environment(\.horizontalSizeClass) private var horizontalSize
     @State private var showSettings = false
@@ -281,10 +290,28 @@ struct HomeView: View {
                                  ? Theme.Palette.brand600 : Theme.Palette.inkFaint)
                 .padding(.top, Theme.Space.s1)
             if model.state.bindCode?.isEmpty == false {
-                Text("在家长后台打开这个孩子的页面，把上面这六个字符抄进「认领孩子手机」那一栏，这台手机的闸门记录就会出现在你名下。没认领之前记录只留在这台手机上。")
-                    .font(.system(size: Theme.Text.body))
-                    .foregroundStyle(Theme.Palette.inkSoft)
-                    .fixedSize(horizontal: false, vertical: true)
+                if let link = model.familyLink {
+                    if let image = Self.linkImage(link) {
+                        Image(decorative: image, scale: 1)
+                            .interpolation(.none).resizable().frame(width: 164, height: 164)
+                            .padding(24).background(Color.white)
+                    }
+                    Text("亲子连接码：" + String(link.prefix(14)) + String(link.suffix(4)))
+                        .font(.system(.body, design: .monospaced))
+                    // 这一句原先写在「我的任务」那一屏的口径上（"去亲子任务页扫"）。
+                    // 现在全机只有这一屏有码，所以话要指着自己这一枚说。
+                    Text("家长扫这一枚即可，一次连上手机和亲子任务。")
+                        .font(.system(size: Theme.Text.body))
+                        .foregroundStyle(Theme.Palette.inkSoft)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    // 还没拿到亲子连接：此刻屏上只有上面那六位，没有码可扫，
+                    // 所以说"扫这一枚"会是假话——这一档只讲六位码能办的事。
+                    Text("手机已绑上。等亲子连接准备好，这里会出现一枚家长扫的码。")
+                        .font(.system(size: Theme.Text.body))
+                        .foregroundStyle(Theme.Palette.inkSoft)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             } else {
                 Text("还没连上服务器，连上之后这里会出现绑定码。")
                     .font(.system(size: Theme.Text.body))

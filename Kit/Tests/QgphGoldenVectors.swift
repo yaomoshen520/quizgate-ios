@@ -7,7 +7,7 @@
 enum QgphGolden {
 
     /// 对的是哪一版表：改动格式后忘了重跑本脚本，这一行会先对不上。
-    static let tableSha256 = "d34830fc9c59918a3bb66f9f157bfd23849cb7fbcad7e25d35e7f2ea6edf85d5"
+    static let tableSha256 = "6230db817bc364e949b07fba6b4dba8d55be10c4b06cc549a309753c6e778491"
 
     static let rows: [String: String] = [
         "algo.sym": "XChaCha20-Poly1305-IETF (nonce 24B, tag 16B)",
@@ -63,11 +63,14 @@ enum QgphGolden {
         "sign.private_seed": "83c7f4c8ab55d1d4d2d1267c4aa56bf5005da15d643a1976f8960ba0124b3599",
         "sign.pubkey": "133d3a5421ac011cc3a513c611d12a6add5fbdf4bedba422e6b47fa41671666f",
         "sign.ed25519_sig": "8d85542441234d868bcb0834776bc1860b3c70d3bf5cd051e45aa4f246b8098d9facdac0d9616b7c46b8aff0afb7ee4b12424889a4b26eae033a37b9ae3fa707",
-        "kdf.mnemonic": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+        "kdf.mnemonic": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art",
         "kdf.salt": "d203b8da8ddb38c9870aeba887d241b9",
-        "kdf.argon2id": "m=262144KiB t=3 p=1 (libsodium OPSLIMIT/MEMLIMIT_MODERATE)",
-        "kdf.recoveryKey": "c6bb2a98e3a4cae337fe3ff4381b36caf1b06a235d9f78bc69c8b9853f7a5809",
-        "kdf.recovery_ct": "4aec1ea87a8af8639c05be168796ac6add112a6ce022b4f94f535c452fb923c781bb1d5d73241bdffce2046fee9c6a2e",
+        "kdf.argon2id": "m=262144KiB t=3 p=1 (libsodium OPSLIMIT/MEMLIMIT_MODERATE；sodium 入参按字节即 m*1024，库里的 kdf_mem_kib 按 KiB)",
+        "kdf.recoveryKey": "012592fdbfc43d360b582e6add80c29e3738e872c097be90cb4c935c6b866683",
+        "kdf.recovery_nonce": "8e3dd37f091795e1ae02f202aed9cd5852f38075ccc138f8",
+        "kdf.recovery_aad": "qg-recovery-v1",
+        "kdf.recovery_alg": "xchacha20poly1305-ietf, key=recoveryKey, pt=const.FMK(32B), keyVersion=1",
+        "kdf.recovery_ct": "0791702c3d47cfa927c96b3aa38aef334141cc802a20ae384a3de1d594dda7ddf299060617eb721e35d8d6fd8f39fc09",
         "ce.chunk_key_i_from_0.differs": "true",
         "ce.chunk_key_little_endian.differs": "true",
         "ce.chunk_key_old_info_no_domain.differs": "true",
@@ -82,5 +85,8 @@ enum QgphGolden {
         "ce.tail_truncation.changes_digest": "true",
         "ce.tail_truncation.chunk_count_now_wrong": "true",
         "ce.recovery_key_wrong_word.differs": "true",
+        "ce.recovery_key_memlimit_unit.differs": "true",
+        "ce.recovery_aad_tamper.rejected": "true",
+        "ce.recovery_nonce_swap.rejected": "true",
     ]
 }

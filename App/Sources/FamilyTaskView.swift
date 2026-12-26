@@ -17,13 +17,22 @@ struct FamilyTaskView: View {
         }
         .background(Theme.pageGradient)
         .navigationTitle("我的任务")
-        .task { await board.refresh(model: model) }
+        .task {
+            await board.refresh(model: model)
+            while board.link != nil && !Task.isCancelled {
+                do { try await Task.sleep(nanoseconds: 5_000_000_000) } catch { return }
+                await board.refresh(model: model)
+            }
+        }
         .sheet(isPresented: $board.shooting) { ShootView(board: board, model: model) }
     }
 
     private var keyState: some View {
         VStack(alignment: .leading, spacing: Theme.Space.s2) {
             Text(board.summary.title).font(.system(size: Theme.Text.control, weight: .bold))
+            // 码只在「设备设置」那一屏画一次（`HomeView` 里那张）。这一屏原先也画一张同样的，
+            // 家长站在两屏之间就得先判断该扫哪一张——而这两张本来就是一串东西。
+            // `board.link` 仍要留着：上面那个轮询靠它判断"还在等批准"，只是不再画出来。
             Text(board.summary.detail)
                 .font(.system(size: Theme.Text.body))
                 .foregroundColor(Theme.Palette.inkSoft)
@@ -66,6 +75,12 @@ struct FamilyTaskView: View {
                         Text(due).font(.system(size: Theme.Text.label))
                             .foregroundColor(item.dueSoon ? Theme.Palette.warn : Theme.Palette.inkSoft)
                     }
+                    // 不留这一行，孩子只能靠"按钮还亮着"判断要不要再拍——可那张其实已经交上去了，
+                    // 服务端只会回"这一张已经交过了"。计数没动是因为验收还在家长手里，不是照片丢了。
+                    if item.pendingCount > 0 {
+                        Text("已交 \(item.pendingCount) 张，等家长验收").font(.system(size: Theme.Text.label))
+                            .foregroundColor(Theme.Palette.inkSoft)
+                    }
                     Button {
                         board.beginShoot(contractId: item.id)
                     } label: {
@@ -103,6 +118,13 @@ final class FamilyBoard: ObservableObject {
         var id: String
         var targetCount: Int
         var doneCount: Int
+        /// 下一条打卡的序号，**服务端给的**（`Contract.next_seq`）。这里绝不能自己拿 doneCount 推：
+        /// doneCount 只在家长验收那一刻 +1，交出去还没判的那几张它一格不动 ⇒ 第二张照片必然
+        /// 撞上服务端的"序号不对"（12-23 安卓真机量到的就是这个洞）。0＝服务端没给，那就不给拍。
+        var nextSeq: Int
+        /// 压在家长那边还没判的张数，同样只能服务端说：被驳回的那一条还占着序号，
+        /// 拿 nextSeq - 1 - doneCount 减会把它也算成"还在路上"。
+        var pendingCount: Int
         var stateLabel: String
         var dueLabel: String?
         var dueSoon: Bool
@@ -118,6 +140,7 @@ final class FamilyBoard: ObservableObject {
     }
 
     @Published var contracts: [Item] = []
+    @Published var link: String?
     @Published var summary = Summary(title: "还没连接", detail: "回到这一屏会自动重试。", tone: .wait)
     @Published var note: String?
     @Published var busy = false
@@ -125,7 +148,8 @@ final class FamilyBoard: ObservableObject {
     @Published var targetContract: String?
 
     func nextSeq(contractId: String) -> Int {
-        (contracts.first { $0.id == contractId }?.doneCount ?? 0) + 1
+        // 服务端说的数，原样传下去。这里一旦变成 doneCount + 1，第二张照片就必然被拒。
+        contracts.first { $0.id == contractId }?.nextSeq ?? 0
     }
 
     func beginShoot(contractId: String) {
@@ -146,6 +170,7 @@ final class FamilyBoard: ObservableObject {
         collectionKeys.removeAll()
         contracts.removeAll()
         guard let api = model.api, let token = model.state.deviceToken else {
+            link = nil
             summary = Summary(title: "这台机还没绑定", detail: "先在首页完成绑定，再回来看任务。", tone: .wait)
             return
         }
@@ -158,9 +183,12 @@ final class FamilyBoard: ObservableObject {
             guard model.state.deviceToken == token else { return }
             switch status {
             case let .waiting(code, fp):
-                summary = Summary(title: "等待家长批准", detail: "配对码 \(code)  设备指纹 \(fp)", tone: .wait)
+                link = code.isEmpty ? nil : "QG1-" + code + "-" + fp.replacingOccurrences(of: "-", with: "")
+                summary = Summary(title: "等待家长批准",
+                                  detail: "钥匙还等家长批。码只在「设备设置」那一屏，去那里给他扫。", tone: .wait)
                 return
             case let .available(key):
+                link = nil
                 approvedToken = token
                 for contract in reply.contracts {
                     collectionKeys[contract.id] = FamilyPairing.collection(contract, family: key)
@@ -171,8 +199,10 @@ final class FamilyBoard: ObservableObject {
                 ? Summary(title: "暂无待做的任务", detail: "家长建好任务后会自动出现在这里。", tone: .wait)
                 : Summary(title: "已连上，共 \(contracts.count) 条", detail: "做完一条，家长那边会当场验收。", tone: .ok)
         } catch let error as ReportUnavailable {
+            link = nil
             summary = Summary(title: "暂时连不上", detail: error.message, tone: .blocked)
         } catch {
+            link = nil
             summary = Summary(title: "暂时连不上", detail: "\(error)", tone: .blocked)
         }
     }
@@ -180,8 +210,17 @@ final class FamilyBoard: ObservableObject {
     private static func item(_ raw: Quizgate_Contract) -> Item {
         let due = raw.dueAtMs > 0 ? Self.dueText(raw.dueAtMs) : nil
         return Item(id: raw.id, targetCount: Int(raw.targetCount), doneCount: Int(raw.doneCount),
+                    nextSeq: Int(raw.nextSeq), pendingCount: Int(raw.pendingCount),
                     stateLabel: Self.stateText(raw.state), dueLabel: due?.0, dueSoon: due?.1 ?? false,
-                    canShoot: raw.state == "ACTIVE" && Int(raw.doneCount) < Int(raw.targetCount))
+                    canShoot: Self.canShoot(raw))
+    }
+
+    /// 三格一起才算"还能拍"：进行中、服务端肯给序号、已验收+在路上的没凑满名额。
+    /// 服务端有一道同口径的闸（`FamilyService.submitCheckin`），这一格只是让孩子不必拍完一趟
+    /// 才吃到那句 400。两边的数都来自服务端那句回复，所以不会各推一套。
+    private static func canShoot(_ raw: Quizgate_Contract) -> Bool {
+        raw.state == "ACTIVE" && raw.nextSeq > 0 &&
+            Int(raw.doneCount) + Int(raw.pendingCount) < Int(raw.targetCount)
     }
 
     private static func stateText(_ raw: String) -> String {

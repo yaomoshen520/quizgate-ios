@@ -35,6 +35,24 @@ public enum FamilyPairing {
 
     // Read the server state first. Polling must never reset an approved or revoked device.
     @MainActor
+    public static func prepare(api: QuizGateAPI, token: String, store: DeviceKeyStore) async throws -> String {
+        if store.load() == nil {
+            guard store.storeIfAbsent(DeviceKeyStore.generate()) else { throw Failure.storage }
+        }
+        guard let keys = store.load() else { throw Failure.storage }
+        let fp = fingerprint(dh: keys.dhPublic, signing: keys.signPublic)
+        var request = Quizgate_RegisterDeviceKeysRequest()
+        request.keys.dhPubKey = keys.dhPublic
+        request.keys.signPubKey = keys.signPublic
+        request.keys.keyFp = fp
+        let result = try await api.post("family/prepare", token: token, request: request,
+                                        reply: Quizgate_RegisterDeviceKeysReply.self)
+        guard result.pendingApproval, !result.deviceID.isEmpty, result.keyFp == fp,
+              store.saveDeviceId(result.deviceID), store.saveCode(result.pairCode) else { throw Failure.wrongDevice }
+        return result.pairCode + "-" + fp.replacingOccurrences(of: "-", with: "")
+    }
+
+    @MainActor
     public static func refresh(api: QuizGateAPI, token: String, store: DeviceKeyStore) async throws -> Status {
         let state = try await api.post("family/key-status", token: token, request: Quizgate_FamilyDevice(),
                                        reply: Quizgate_FamilyDevice.self)
