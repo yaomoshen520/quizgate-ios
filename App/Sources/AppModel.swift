@@ -121,6 +121,8 @@ final class AppModel: ObservableObject {
         return QuizGateAPI(base: base)
     }
 
+    var dailyStatus: DailyQuota.Status { DailyQuota.status(state, nowMs: state.nowMs()) }
+
     var decision: GateDecision {
         GatePolicy.decide(state, nowMs: state.nowMs())
     }
@@ -299,7 +301,8 @@ final class AppModel: ObservableObject {
     /// 就只剩心跳那一次；而首屏这次管的是「孩子自己打开 App，盾早就落着了」。
     /// 真正的去重靠 `lastPromptedShield`，所以多调几次只会少走一步，不会多发一条。
     func promptForShield() {
-        let now = state.shieldApplied
+        let now = state.shieldApplied && dailyStatus != .stopped
+        if dailyStatus == .stopped { ShieldPrompt.cancelDue() }
         guard now != lastPromptedShield else { return }
         lastPromptedShield = now
         if now {
@@ -317,7 +320,7 @@ final class AppModel: ObservableObject {
     }
 
     private func scheduleCurrentCyclePrompt() {
-        guard let started = state.monitoringStartedAtMs,
+        guard dailyStatus != .stopped, let started = state.monitoringStartedAtMs,
               let rule = state.rule,
               rule.enabled,
               rule.thresholdMinutes > 0 else {
@@ -370,6 +373,14 @@ final class AppModel: ObservableObject {
             let reply: Quizgate_EnrollReply = try await api.post(
                 "enroll", token: nil, request: request, reply: Quizgate_EnrollReply.self
             )
+            if state.deviceToken != reply.deviceToken {
+                state.rule = nil
+                state.monitoringRuleVersion = nil
+                state.dailyLimitReachedOnDay = nil
+                state.dailyReachedLevel = nil
+                state.dailyExchangesUsed = nil
+                state.dailyExchangeDay = nil
+            }
             state.deviceToken = reply.deviceToken
             state.bindCode = reply.bindCode
             applyServerTime(reply.serverTimeMs)
@@ -515,22 +526,24 @@ final class AppModel: ObservableObject {
         reconfigureMonitoring()
     }
 
-    func reconfigureMonitoring() {
+    func reconfigureMonitoring(preserveDay: Bool = false) {
+        state.monitoringRuleVersion = nil
         // 先记下这一轮的起始时刻：活动名是拿它生成的，两者必须成对落盘，
         // 否则重配失败时状态里会留下一条再也 stop 不掉的孤儿活动名。
         let startedAtMs = state.nowMs()
         do {
             let result = try monitoring.reconfigure(
                 rule: state.rule, selectionData: state.selectionData,
-                previousActivity: state.monitoringActivity, nowMs: startedAtMs)
+                previousActivity: state.monitoringActivity, nowMs: startedAtMs, preserveDay: preserveDay)
             switch result {
             case .started(let step, let count, let activity, let armed):
+                if armed { state.monitoringRuleVersion = state.rule?.version }
                 state.monitoringActivity = activity
                 state.monitoringStartedAtMs = startedAtMs
                 monitoringNote = "已按 \(step) 分钟阶梯监控（\(count) 档，本轮 \(activity)）"
                 if !armed {
                     // 调用没报错、系统没登记 —— 这一句是本环境最难查的那类故障唯一的读数点。
-                    monitoringNote = "系统没登记这轮监控（\(activity)）：配置调用没报错，但活动列表里查不到它，闸门可能不会触发"
+                    monitoringNote = "本轮或每日监控未成功登记，闸门可能不会触发"
                     state.recordFault(monitoringNote ?? "系统没登记这轮监控")
                     reportGateEvent(kind: .gateInterrupted, detail: monitoringNote ?? "")
                 }
@@ -553,6 +566,7 @@ final class AppModel: ObservableObject {
                 promptNote = "到点提示没排：还没选要管的 App"
                 DiagLog.record("monitor", "重配跳过：还没有可管的 App 选择", level: .warn, nowMs: startedAtMs)
             case .ruleDisabled:
+                state.monitoringRuleVersion = state.rule?.version
                 state.monitoringActivity = nil
                 state.monitoringStartedAtMs = nil
                 persist()
@@ -636,10 +650,13 @@ final class AppModel: ObservableObject {
         // 这个字段在 Android 上叫「无障碍是否连着」。iOS 没有无障碍，
         // 这里映射成「闸门有没有能力执行」——语义等价（闸门在不在岗），
         // 但服务端告警文案对 iOS 设备需要另写，不能照搬「无障碍已关闭」。
-        request.accessibilityConnected = decision.wantsShield || decision == .allow(.underThreshold)
+        request.accessibilityConnected = decision.wantsShield || decision == .allow(.underThreshold) || decision == .allow(.quizPassed)
         request.accumulatedMs = state.ledger.playedMs
-        request.knownRuleVersion = state.rule?.version ?? 0
-        request.appliedRuleVersion = state.rule?.version ?? 0
+        // 升级时老快照还没有策略字段，即使服务端版本未变也要补拉一次。
+        request.knownRuleVersion = state.rule?.dailyPolicy == nil ? 0 : (state.rule?.version ?? 0)
+        request.platform = "ios"
+        request.dailyPolicyMask = DailyQuota.capabilityMask
+        request.appliedRuleVersion = DailyQuota.appliedVersion(state, nowMs: state.nowMs())
         // 家长后台那只狐狸认的是编号，不是中文文案：不报 play_state 的设备在后台永远静止。
         // 文案照旧一起报，为的是后台那张表的老列不至于因为 iOS 上线而空掉。
         let playState = currentPlayState()
@@ -649,6 +666,7 @@ final class AppModel: ObservableObject {
             let reply: Quizgate_HeartbeatReply = try await api.post(
                 "heartbeat", token: token, request: request, reply: Quizgate_HeartbeatReply.self
             )
+            guard state.deviceToken == token else { return }
             applyServerTime(reply.serverTimeMs)
             state.deviceBound = reply.deviceBound
             // 萌宠与装扮槽位 12-17 起 iOS 不再消费（`activePet` / `wornOutfit` 随形象一起删）。
@@ -657,10 +675,7 @@ final class AppModel: ObservableObject {
             applyAvatar(reply.avatarID.rawValue)
             // 成就快照随心跳缓存：形象持久佩戴皇冠勋章，不必等答对那一跳（与安卓一致）。
             if reply.hasAchievement { achievement = reply.achievement }
-            if reply.ruleChanged {
-                state.rule = mapRule(reply.rule)
-                reconfigureMonitoring()
-            }
+            if reply.ruleChanged { installRule(reply.rule) }
             state.lastSyncAtMs = state.nowMs()
             reconcileShield()
             // 严格模式跟着心跳补挂，但只在"意图 ≠ 已确认"时才真动 store：
@@ -677,8 +692,10 @@ final class AppModel: ObservableObject {
             refreshChannelNote()
         } catch let error as ReportUnavailable {
             if error.needsReenroll {
+                guard state.deviceToken == token else { return }
                 state.deviceToken = nil
                 state.deviceBound = false
+                state.monitoringRuleVersion = nil
                 achievement = nil
                 state.bindCode = nil
                 persist()
@@ -724,6 +741,10 @@ final class AppModel: ObservableObject {
 
     func loadQuestion(commandTrace: String? = nil) async {
         guard !loadingQuestion else { return }
+        guard dailyStatus != .stopped else {
+            banner = "今天的娱乐时间已用完，明天再来吧。"
+            return
+        }
         loadingQuestion = true
         defer { loadingQuestion = false }
         if let commandTrace { quizTrace = commandTrace }
@@ -780,9 +801,10 @@ final class AppModel: ObservableObject {
             else if !failure.isEmpty { banner = failure }
             return
         }
+        guard state.deviceToken == token else { return }
         applyServerTime(reply.serverTimeMs)
         if reply.hasRule {
-            state.rule = mapRule(reply.rule)
+            installRule(reply.rule)
             if completedQuestions == 0 {
                 roundTotal = min(3, max(1, state.rule?.quizQuestionCount ?? 1))
                 state.quizRoundTotal = roundTotal
@@ -828,6 +850,7 @@ final class AppModel: ObservableObject {
         pickedIndex = index
         var request = Quizgate_AnswerRequest()
         request.questionID = question.questionID
+        request.askID = question.askID
         request.selectedIndex = Int32(index)
         await submit(request: request, picked: String(index))
     }
@@ -838,6 +861,7 @@ final class AppModel: ObservableObject {
               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         var request = Quizgate_AnswerRequest()
         request.questionID = question.questionID
+        request.askID = question.askID
         request.answerText = text
         await submit(request: request, picked: "text")
     }
@@ -866,7 +890,12 @@ final class AppModel: ObservableObject {
             } else {
                 reply = try await api.post("answer", token: token, request: request, reply: Quizgate_AnswerReply.self)
             }
+            guard state.deviceToken == token else { return }
             if reply.correct {
+                if case .ok(let stored) = StateStore.load() {
+                    let now = state.nowMs()
+                    DailyQuota.merge(stored, into: &state, nowMs: now)
+                }
                 state.ledger.correctCount += 1
                 if completedQuestions + 1 < roundTotal {
                     completedQuestions += 1
@@ -882,7 +911,11 @@ final class AppModel: ObservableObject {
                 }
                 // 答对 = 本轮清零开新一轮，和 Android 一致。不是「告诉你答案」。
                 if let rule = state.rule {
-                    var fresh = GatePolicy.startNewCycle(afterCorrectAt: state.nowMs(), rule: rule)
+                    let now = state.nowMs()
+                    if DailyQuota.exchange(state: &state, nowMs: now) {
+                        reportGateEvent(kind: .dailyQuotaExchanged, detail: "已通过答题兑换 15 分钟娱乐时间")
+                    }
+                    var fresh = GatePolicy.startNewCycle(afterCorrectAt: now, rule: rule)
                     fresh.correctCount = state.ledger.correctCount
                     state.ledger = fresh
                 }
@@ -899,7 +932,7 @@ final class AppModel: ObservableObject {
                 if reply.hasAchievement { achievement = reply.achievement }
                 newBadges = reply.newBadges
                 reconcileShield()
-                reconfigureMonitoring()
+                reconfigureMonitoring(preserveDay: true)
             } else {
                 state.ledger.wrongCount += 1
                 state.ledger.lastQuestionId = question.questionID
@@ -1049,6 +1082,22 @@ final class AppModel: ObservableObject {
         }
     }
 
+    private func installRule(_ snapshot: Quizgate_RuleSnapshot) {
+        let rule = mapRule(snapshot)
+        guard state.rule != rule else { return }
+        // 较早发起的取题或心跳有可能晚到，不回退到旧版本。
+        if let previous = state.rule, rule.version > 0 && rule.version < previous.version { return }
+        // 本轮累计用量与每日活动使用不同的计数器。调高日限额后等系统按新阈值重报。
+        if let previous = state.rule, previous.dailyLimitMinutes != rule.dailyLimitMinutes {
+            state.dailyLimitReachedOnDay = nil
+            state.dailyReachedLevel = nil
+        }
+        state.rule = rule
+        state.monitoringRuleVersion = nil
+        persist()
+        reconfigureMonitoring()
+    }
+
     private func mapRule(_ snapshot: Quizgate_RuleSnapshot) -> RuleState {
         // watchedPackages / gameMode 的其余字段刻意不收：那是 Android 包名与延期审批，
         // iOS 消费不了。warningSeconds 是例外——它是"还剩多久到阈值"的判据，
@@ -1060,7 +1109,8 @@ final class AppModel: ObservableObject {
             enabled: snapshot.enabled,
             version: snapshot.version,
             warningSeconds: Int(snapshot.gameMode.warningSeconds),
-            quizQuestionCount: Int(snapshot.quizQuestionCount), hideSettings: snapshot.hideSettings
+            quizQuestionCount: Int(snapshot.quizQuestionCount), hideSettings: snapshot.hideSettings,
+            dailyPolicy: snapshot.dailyPolicy.rawValue, dailyExchangeTimes: Int(snapshot.dailyExchangeTimes)
         )
     }
 

@@ -2,7 +2,7 @@ name: ios
 
 on:
   push:
-    branches: [main, feature/nov20-ios, feature/family-interop]
+    branches: [main, feature/nov20-ios, feature/family-interop, codex/ios-architecture-check]
     # 关键一条：demo 的提交不能把主工程这 5 张 mac 票也拉进同一个队列。
     # 槽位是抽奖，八张票抢同一个池子等于把自己那条腿饿死——lab 的改动不需要重出主包。
     paths-ignore:
@@ -30,6 +30,9 @@ jobs:
 
       - name: Install toolchain
         run: brew install xcodegen protobuf swift-protobuf
+
+      - name: Test Debug and Release isolation
+        run: python3 tools/test_network_plists.py
 
       - name: Generate Swift protobuf
         run: bash tools/gen-proto.sh
@@ -146,6 +149,18 @@ jobs:
             exit 1
           fi
 
+      - name: Check unsigned device Release and bundled endpoints
+        if: github.ref == 'refs/heads/codex/ios-architecture-check'
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          xcodebuild -project QuizGate.xcodeproj -scheme QuizGate \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath dd -clonedSourcePackagesDirPath SourcePackages \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            -quiet build
+          python3 tools/network-plists.py verify dd/Build/Products/Release-iphoneos/QuizGate.app
+
       - name: Pick an available simulator
         id: sim
         run: |
@@ -240,6 +255,9 @@ jobs:
       - name: Install toolchain
         run: brew install xcodegen protobuf swift-protobuf
 
+      - name: Test Debug and Release isolation
+        run: python3 tools/test_network_plists.py
+
       - name: Generate Swift protobuf
         run: bash tools/gen-proto.sh
 
@@ -294,6 +312,9 @@ jobs:
             | head -10 | sed -e "s/^/::error::device缺符号 /" || true
           echo "BUILD EXIT=$status"
           exit "$status"
+
+      - name: Validate Release endpoints and transport policy
+        run: python3 tools/network-plists.py verify dd/Build/Products/Release-iphoneos/QuizGate.app
 
       - name: Assemble Payload and ad-hoc sign
         run: |

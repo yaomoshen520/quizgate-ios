@@ -65,11 +65,14 @@ final class MonitoringController {
     /// - Parameter nowMs: 服务器基准时刻，只用来生成活动名（唯一键），不参与判定。
     @discardableResult
     func reconfigure(rule: RuleState?, selectionData: Data?,
-                     previousActivity: String?, nowMs: Int64) throws -> ConfigureResult {
+                     previousActivity: String?, nowMs: Int64,
+                     preserveDay: Bool = false) throws -> ConfigureResult {
         // 先停。不停就改阈值会被系统拒，而且拒的方式不总是抛错。
-        var stopping: [DeviceActivityName] = [Self.dayActivity]
+        let keepDay = preserveDay && rule?.enabled == true && (rule?.dailyLimitMinutes ?? 0) > 0
+            && center.activities.contains(Self.dayActivity)
+        var stopping: [DeviceActivityName] = keepDay ? [] : [Self.dayActivity]
         if let previousActivity { stopping.append(DeviceActivityName(previousActivity)) }
-        center.stopMonitoring(stopping)
+        if !stopping.isEmpty { center.stopMonitoring(stopping) }
 
         guard let rule, rule.enabled, rule.thresholdMinutes > 0 else { return .ruleDisabled }
         guard let selection = SelectionArchive.decode(selectionData),
@@ -119,28 +122,42 @@ final class MonitoringController {
         }
         try center.startMonitoring(activity, during: cycleSchedule, events: events)
 
-        // 日限额：另一条活动，跨整天、每日重复。它失败不该带走本轮监控，
-        // 所以 try? —— 本轮拦不住是闸门掉了，日限额拦不住只是多玩了一会儿，两档严重程度。
-        if rule.dailyLimitMinutes > 0 {
+        // 兑换按实际使用量计时，避免孩子离开设备 15 分钟就把兑换额度用完。
+        // 新一轮普通答题不能重置每日活动，额度到点永远优先于普通答题的放行窗。
+        var dayArmed = true
+        if rule.dailyLimitMinutes > 0 && !keepDay {
             let daySchedule = DeviceActivitySchedule(
                 intervalStart: DateComponents(hour: 0, minute: 0),
                 intervalEnd: DateComponents(hour: 23, minute: 59),
                 repeats: true
             )
-            try? center.startMonitoring(Self.dayActivity, during: daySchedule, events: [
-                Self.dayLimitEvent: DeviceActivityEvent(
+            var dailyEvents: [DeviceActivityEvent.Name: DeviceActivityEvent] = [:]
+            for level in 0...DailyQuota.exchangeLimit(rule) {
+                let minutes = rule.dailyLimitMinutes + 15 * level
+                guard minutes < 24 * 60 else { continue }
+                let key = DeviceActivityEvent.Name(MonitoringNames.dailyEvent(level: level))
+                dailyEvents[key] = DeviceActivityEvent(
                     applications: selection.applicationTokens,
                     categories: selection.categoryTokens,
                     webDomains: selection.webDomainTokens,
-                    threshold: MonitoringNames.threshold(minutes: rule.dailyLimitMinutes)
+                    threshold: MonitoringNames.threshold(minutes: minutes)
                 )
-            ])
+            }
+            if !dailyEvents.isEmpty {
+                do {
+                    try center.startMonitoring(Self.dayActivity, during: daySchedule, events: dailyEvents)
+                    dayArmed = center.activities.contains(Self.dayActivity)
+                } catch {
+                    dayArmed = false
+                    DiagLog.record("monitor", "每日监控注册失败：\(error.localizedDescription)", level: .error)
+                }
+            }
         }
 
         // 回读验一次。这是「静默失败」唯一能被看见的地方，别省。
         // 注意 API 名字：activities 是属性（不是 getAllActiveActivities()），
         // 它返回的是「扩展当前真的在监控的活动」，startMonitoring 不抛错不代表登记上了。
-        let armed = center.activities.contains(activity)
+        let armed = dayArmed && center.activities.contains(activity)
         return .started(stepMinutes: step, eventCount: events.count,
                         activity: activity.rawValue, armed: armed)
     }

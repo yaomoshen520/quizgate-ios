@@ -39,8 +39,11 @@ struct HomeView: View {
                         }
                     }
                     statusHero
-                    if model.state.shieldApplied { answerCard }
-                    countdownCard
+                    if model.state.shieldApplied && model.dailyStatus != .stopped { answerCard }
+                    if model.dailyStatus == .remind {
+                        BannerView(text: "今天的娱乐时间已用完，请休息一下。", tone: .warn)
+                    }
+                    if model.dailyStatus != .stopped && model.dailyStatus != .mayExchange { countdownCard }
                     achievementNote
                     // 宽屏把第 3、4 段并两列（契约 §3）：段序与段内次序一个都不动。
                     LazyVGrid(columns: cardGridColumns(wide: wide), alignment: .leading,
@@ -98,6 +101,14 @@ struct HomeView: View {
         let tone: BannerView.Tone
 
         switch decision {
+        case .shield(.dailyLimitReached) where model.dailyStatus == .stopped:
+            title = "今日娱乐时间已用完"
+            subtitle = "今天先休息，明天再来吧。"
+            tone = .warn
+        case .shield(.dailyLimitReached) where model.dailyStatus == .mayExchange:
+            title = "今日娱乐时间已用完"
+            subtitle = "完成一轮答题可兑换 15 分钟娱乐时间。"
+            tone = .warn
         case .shield:
             title = "该答题啦"
             subtitle = "完成这一轮答题就能继续"

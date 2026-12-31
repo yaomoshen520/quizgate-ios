@@ -19,8 +19,7 @@ open QuizGate.xcodeproj
 
 `project.yml` 入仓，`*.xcodeproj/` 不入仓 —— pbxproj 是二进制级的合并灾难源。
 
-后端地址和 App Group 只在 `project.yml` 顶部的 `settings.base` 定义一次：
-`QUIZGATE_API_BASE`（公网 HTTPS 入口）、`QUIZGATE_APP_GROUP`。换服务器时这两行要一起改。
+后端地址按 `project.yml` 中的 `settings.configs` 区分 Debug 和 Release。Debug 使用局域网联调地址，XcodeGen 自动为主应用和监控扩展生成独立的 Debug-Info.plist。Release 只允许指定的公网 HTTPS 地址，打包前会校验最终构建产物。切换正式地址时同步更新 `tools/network-plists.py` 的白名单。App Group 由 `settings.base.QUIZGATE_APP_GROUP` 统一指定。
 
 ## 目录
 

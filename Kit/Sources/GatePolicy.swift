@@ -91,17 +91,13 @@ public enum GatePolicy {
         guard rule.enabled, rule.thresholdMinutes > 0 else {
             return .allow(.disabledByParent)
         }
+        // 日额度先于普通答题的防抖窗口。老服务端没有策略字段，保留已有行为。
+        let daily = DailyQuota.status(state, nowMs: nowMs)
+        if daily == .stopped || daily == .mayExchange { return .shield(.dailyLimitReached) }
         if let until = state.ledger.unlockUntilMs, nowMs < until {
             return .allow(.quizPassed)
         }
-        // 日限额走系统那个横跨全天的活动（quizgate.day）报回来的标记，
-        // 不再用 ledger.playedMs 推：playedMs 每轮清零，拿它当「今天一共玩了多久」
-        // 是错的——答对一次就把当天的累计抹平了，日限额永远到不了。
-        // 刻意的语义（沿用改之前的顺序，不是这次新定的）：日限额已在 unlock 之后判，
-        // 所以「今天用完了」仍然允许刚答对的那一道题买回一个阈值长度的窗口。
-        if rule.dailyLimitMinutes > 0, state.dailyLimitReachedOnDay == Self.dayIndex(nowMs) {
-            return .shield(.dailyLimitReached)
-        }
+        if daily == .legacyLimit { return .shield(.dailyLimitReached) }
         let played = state.ledger.playedMs
         if played >= Int64(rule.thresholdMinutes) * 60_000 {
             return .shield(.thresholdReached)
@@ -109,9 +105,12 @@ public enum GatePolicy {
         return .allow(.underThreshold)
     }
 
-    /// 把毫秒切成「天」的序号。UTC 日界，和事件去重键用同一粒度，
-    /// 免得两处一个按 UTC 一个按本地时区，日限额在凌晨那几小时时灵时不灵。
-    public static func dayIndex(_ ms: Int64) -> Int64 { ms / 86_400_000 }
+    /// 采用 DeviceActivity 的本地日界。时区偏移按事件发生时刻计算，兼容夏令时。
+    public static func dayIndex(_ ms: Int64, timeZone: TimeZone = .current) -> Int64 {
+        let seconds = Double(ms) / 1000
+        let offset = timeZone.secondsFromGMT(for: Date(timeIntervalSince1970: seconds))
+        return Int64(floor((seconds + Double(offset)) / 86_400))
+    }
 
     /// 答对之后开新一轮。对齐 Android：答对是**本轮计时清零**，不是「告诉你答案」。
     ///

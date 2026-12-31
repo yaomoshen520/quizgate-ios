@@ -236,6 +236,10 @@ public final class QuizGateAPI {
                 throw ReportUnavailable(message: "\(path) 应答 \(data.count) 字节，超过 \(Self.maxResponseBytes) 上界")
             }
             return data
+        case 400 where path == "family/checkin/create":
+            let text = data.count <= 1024 && http?.mimeType == "text/plain"
+                ? String(data: data, encoding: .utf8) : nil
+            throw ReportUnavailable(message: text ?? "任务状态已变，请查看最新进度。")
         case 401, 403:
             throw ReportUnavailable(message: "\(path) 认定令牌无效（http=\(status)）", needsReenroll: true)
         default:

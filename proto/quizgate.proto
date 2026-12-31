@@ -33,10 +33,11 @@ message Question {
   repeated string options = 6;
   // 题型：主观题客户端渲染文本输入框而非选项。参考答案/评分标准不下发（判分在服务端）。
   QuestionType type = 7;
+  // 一次下发的唯一编号，答题时原样回传。老服务端可留空。
+  string ask_id = 8;
 }
 
-// 每日娱乐额度用完后的处理方式。当前这一轮先打通家长配置与服务端持久化，
-// 孩子端实际执行在后续版本接入；老客户端不认识这些字段时会原样忽略，不会改变旧行为。
+// 每日娱乐额度用完后的处理方式。是否支持以设备上报的 daily_policy_mask 为准。
 enum DailyQuotaPolicy {
   DAILY_QUOTA_POLICY_UNSPECIFIED = 0;
   DAILY_QUOTA_POLICY_HARD_STOP = 1;
@@ -185,6 +186,9 @@ message DeviceApps {
   bool watchdog_notification_active = 15;
   // 0＝这台客户端根本不报这一格（旧包、iOS）。和上面那枚必须成对读，理由同 icon_checked_at_ms。
   int64 watchdog_notification_checked_at_ms = 16;
+  // 与 HeartbeatRequest.daily_policy_mask 相同。
+  int32 daily_policy_mask = 17;
+  string platform = 18;
 }
 message ListAppsReply { repeated DeviceApps devices = 1; }
 message ClassifyAppRequest {
@@ -257,6 +261,7 @@ message AnswerRequest {
   int32 selected_index = 2;
   // 主观题孩子的自由文本作答；客观题留空，仍走 selected_index。
   string answer_text = 3;
+  string ask_id = 4;
 }
 
 // 答题养成：孩子的积分/连对/等级/徽章。服务端在判分那一刻维护，答对回包即时带回，
@@ -398,6 +403,10 @@ message HeartbeatRequest {
   // 界面念"未上报"，绝不能把默认值 false 念成"通知被关了"——那是把"没读数"涂成"出事了"。
   bool watchdog_notification_active = 16;
   int64 watchdog_notification_checked_at_ms = 17;
+  // 0 表示未知；8 表示已报告能力，叠加 1 严格收口、2 答题兑换、4 仅提醒。
+  int32 daily_policy_mask = 18;
+  // 老设备升级时可补齐登记时未填的平台。只填 android、ios 或 harmony。
+  string platform = 19;
 }
 
 message HeartbeatReply {
@@ -478,6 +487,8 @@ message GateEvent {
   int64 occurred_at_ms = 3;
   // 一句人话，来自设备端。服务端只限长，不改写。
   string detail = 4;
+  // 到点时设备账本的当地日期 yyyy-MM-dd，用于关联每日加时申请。
+  string quota_day = 5;
 }
 
 message GateEventReportRequest {
@@ -958,6 +969,8 @@ message DeleteBankSourceReply {
 message SaveRuleRequest {
   string child_id = 1;
   RuleSnapshot rule = 2;
+  // 编辑时读到的版本，0 为首次配置。未携带时兼容旧版后台。
+  optional int64 expected_version = 3;
 }
 
 message GetReportRequest {
@@ -2153,6 +2166,11 @@ message FamilyDevice {
   string state = 4;        // PENDING | ACTIVE | REVOKED
   string key_fp = 5;
   int64 enrolled_at_ms = 6;
+  // 这台设备绑的是哪个孩子档案。**孩子端递心愿时必须知道它**：§5.1 把 CK 的 AAD 钉成
+  // `qg-ck-v1|<child_id>`，而家长端是拿**服务端那一行**的 child_id 去解的——孩子自己不知道，
+  // 封出来的心愿家长当场解不开，界面只能显示一句"读不出标题"。
+  // 0/空＝这台设备还没绑到任何孩子名下，此时提不了心愿（界面要能说这一句，而不是给一个空表单）。
+  string child_id = 8;
 }
 
 // 空请求体也要有一条消息占位：TS 侧 rpc() 与安卓两端都按"一个接口一对 schema"生成，
@@ -2187,6 +2205,13 @@ message Contract {
   CipherEnvelope collection_key_ct = 8;   // AEAD(FMK, CK)
   CipherEnvelope payload_ct = 9;          // AEAD(CK, {title,reward,note})
   int64 created_at_ms = 10;
+  // 下一条打卡的序号，**只能由服务端算**（这一条的 max(seq)+1）。
+  // 孩子端不许再拿 done_count 推：done_count 只在家长验收那一刻 +1，交出去还没验收的那几张
+  // 它一格都不动 ⇒ 用它推序号，第二张照片必然撞上"序号不对"（12-23 真机就是卡在这）。
+  uint32 next_seq = 11;
+  // 待家长判的那几张，同样只能服务端说：驳回的那一条还占着 seq，所以
+  // 「next_seq - 1 - done_count」会把驳回算成待验收，端上自己推就多报一张"还在路上"。
+  uint32 pending_count = 12;
 }
 
 message CreateContractRequest {

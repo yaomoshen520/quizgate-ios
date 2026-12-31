@@ -10,6 +10,9 @@ struct FamilyTaskView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.s4) {
                 keyState
+                if let note = board.note {
+                    BannerView(text: note, tone: .warn)
+                }
                 if board.contracts.isEmpty { empty } else { contractList }
             }
             .padding(Theme.Space.s4)
@@ -18,6 +21,7 @@ struct FamilyTaskView: View {
         .background(Theme.pageGradient)
         .navigationTitle("我的任务")
         .task { await board.refresh(model: model) }
+        .refreshable { if !board.busy && !board.shooting { await board.refresh(model: model) } }
         .sheet(isPresented: $board.shooting) { ShootView(board: board, model: model) }
     }
 
@@ -56,11 +60,15 @@ struct FamilyTaskView: View {
             ForEach(board.contracts) { item in
                 VStack(alignment: .leading, spacing: Theme.Space.s2) {
                     HStack {
-                        Text("第 \(item.doneCount) / \(item.targetCount) 张")
+                        Text("已通过 \(item.doneCount) / \(item.targetCount) 张")
                             .font(.system(size: Theme.Text.control, weight: .bold))
                         Spacer()
                         Text(item.stateLabel).font(.system(size: Theme.Text.label))
                             .foregroundColor(Theme.Palette.inkFaint)
+                    }
+                    if item.pendingCount > 0 {
+                        Text("待验收 \(item.pendingCount) 张")
+                            .font(.system(size: Theme.Text.label))
                     }
                     if let due = item.dueLabel {
                         Text(due).font(.system(size: Theme.Text.label))
@@ -69,7 +77,7 @@ struct FamilyTaskView: View {
                     Button {
                         board.beginShoot(contractId: item.id)
                     } label: {
-                        Text(item.canShoot ? "拍照交作业" : "这条已经做完了")
+                        Text(item.buttonLabel)
                             .font(.system(size: Theme.Text.control, weight: .bold))
                             .foregroundColor(Theme.Palette.inkOnBrand)
                             .frame(maxWidth: .infinity)
@@ -83,13 +91,6 @@ struct FamilyTaskView: View {
                 .padding(Theme.Space.s4)
                 .background(RoundedRectangle(cornerRadius: Theme.Radius.card).fill(Theme.Palette.card))
                 .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card).stroke(Theme.Palette.cardStroke, lineWidth: 1))
-            }
-            if let note = board.note {
-                Text(note).font(.system(size: Theme.Text.label))
-                    .foregroundColor(Theme.Palette.noteInk)
-                    .padding(Theme.Space.s3)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: Theme.Radius.note).fill(Theme.Palette.noteBg))
             }
         }
     }
@@ -106,7 +107,15 @@ final class FamilyBoard: ObservableObject {
         var stateLabel: String
         var dueLabel: String?
         var dueSoon: Bool
-        var canShoot: Bool
+        var nextSeq: Int
+        var pendingCount: Int
+        var active: Bool
+        var canShoot: Bool { active && nextSeq > 0 && doneCount + pendingCount < targetCount }
+        var buttonLabel: String {
+            guard active else { return stateLabel }
+            guard nextSeq > 0 else { return "暂时无法获取打卡序号，请刷新" }
+            return canShoot ? "拍照交作业" : "等待家长验收"
+        }
     }
 
     enum Tone { case ok, wait, blocked }
@@ -124,8 +133,9 @@ final class FamilyBoard: ObservableObject {
     @Published var shooting = false
     @Published var targetContract: String?
 
-    func nextSeq(contractId: String) -> Int {
-        (contracts.first { $0.id == contractId }?.doneCount ?? 0) + 1
+    // 已驳回和待验收的照片均占用过序号，只有服务端能给出下一张的序号。
+    func nextSeq(contractId: String) -> Int? {
+        contracts.first { $0.id == contractId && $0.canShoot }?.nextSeq
     }
 
     func beginShoot(contractId: String) {
@@ -134,6 +144,8 @@ final class FamilyBoard: ObservableObject {
             note = "这台机还没拿到家庭密钥，拍不了。要家长在家长端把这台设备批准入网——批准之后回到这一屏会自动出现。"
             return
         }
+        guard nextSeq(contractId: contractId) != nil else { return }
+        note = nil
         targetContract = contractId
         shooting = true
     }
@@ -177,11 +189,11 @@ final class FamilyBoard: ObservableObject {
         }
     }
 
-    private static func item(_ raw: Quizgate_Contract) -> Item {
+    static func item(_ raw: Quizgate_Contract) -> Item {
         let due = raw.dueAtMs > 0 ? Self.dueText(raw.dueAtMs) : nil
         return Item(id: raw.id, targetCount: Int(raw.targetCount), doneCount: Int(raw.doneCount),
                     stateLabel: Self.stateText(raw.state), dueLabel: due?.0, dueSoon: due?.1 ?? false,
-                    canShoot: raw.state == "ACTIVE" && Int(raw.doneCount) < Int(raw.targetCount))
+                    nextSeq: Int(raw.nextSeq), pendingCount: Int(raw.pendingCount), active: raw.state == "ACTIVE")
     }
 
     private static func stateText(_ raw: String) -> String {
@@ -231,12 +243,17 @@ struct ShootView: View {
                 }
                 .disabled(board.busy)
                 .padding(Theme.Space.s4)
+                if let note = board.note {
+                    Text(note).foregroundColor(.white)
+                }
                 Button("先不交") { board.shooting = false }
+                    .disabled(board.busy)
                     .font(.system(size: Theme.Text.control))
                     .foregroundColor(Theme.Palette.inkOnBrand)
                     .padding(.bottom, Theme.Space.s4)
             }
         }
+        .interactiveDismissDisabled(board.busy)
         .task { preview = try? await camera.start() }
         .onDisappear { Task { await camera.stop() } }
     }
@@ -244,11 +261,17 @@ struct ShootView: View {
     @State private var preview: UIView?
 
     private func shoot() async {
+        guard !board.busy else { return }
         let store = DeviceKeyStore()
         guard let contractId = board.targetContract, let api = model.api,
               let token = model.state.deviceToken, token == board.approvedToken, let ck = board.collectionKeys[contractId],
               let keys = store.load(), let deviceId = store.deviceId() else {
             board.note = "这台机的家庭钥匙还没落盘，先让家长批准入网。"
+            return
+        }
+        guard let next = board.nextSeq(contractId: contractId) else {
+            board.shooting = false
+            board.note = "请刷新任务后再试。"
             return
         }
         board.busy = true
@@ -261,13 +284,27 @@ struct ShootView: View {
                 board.note = "这张没加密成功，重拍一次。"
                 return
             }
+            guard model.state.deviceToken == token else {
+                board.shooting = false
+                await board.refresh(model: model)
+                return
+            }
             board.note = try await FamilySubmit.submit(sealed: sealed, contractId: contractId,
-                                                      seq: board.nextSeq(contractId: contractId),
+                                                      seq: next,
                                                       deviceId: deviceId, api: api, token: token, keys: keys)
             board.shooting = false
             await board.refresh(model: model)
+        } catch let error as ReportUnavailable {
+            // 另一台设备也可能刚提交，或请求已成功但回执丢失。先刷新再让用户决定，避免重拍自动占用新序号。
+            board.shooting = false
+            board.note = error.message
+            await board.refresh(model: model)
+        } catch FamilySubmit.Failure.rejected(let message) {
+            board.shooting = false
+            board.note = message
+            await board.refresh(model: model)
         } catch {
-            board.note = "没拍成：\(error)"
+            board.note = "没拍成，请重试。"
         }
     }
 }

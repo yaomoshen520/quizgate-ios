@@ -50,15 +50,18 @@ final class DeviceActivityMonitorExtension: DeviceActivityMonitor {
 
     override func eventDidReachThreshold(_ event: DeviceActivityEvent.Name,
                                          activity: DeviceActivityName) {
-        // 日限额那条活动写的是「今天用完了」这个事实，不是时长。
-        // 它不进去重集：标记本身就是幂等的（同一个日序号写两次同一个值），
-        // 而去重集是有上限的滚动窗口，把日限额也塞进去会有一天被挤掉的空间。
         if activity.rawValue == MonitoringNames.dayActivity {
-            StateStore.mutate { state in
-                state.dailyLimitReachedOnDay = GatePolicy.dayIndex(state.nowMs())
+            guard let level = MonitoringNames.dailyLevel(event: event.rawValue) else { return }
+            var first = false
+            let result = StateStore.mutate { state in
+                let now = state.nowMs()
+                first = DailyQuota.reached(level, state: &state, nowMs: now)
             }
-            DiagLog.record("monitor", "日限额活动回调 \(activity.rawValue)")
             recompute(reason: "eventDidReachThreshold(dailyLimit)")
+            if first, case let .ok(state) = result, state.deviceBound {
+                report(kind: .dailyQuotaExceeded, detail: "今日娱乐额度已用完",
+                       occurredAtMs: state.nowMs(), token: state.deviceToken)
+            }
             return
         }
 
@@ -188,6 +191,15 @@ final class DeviceActivityMonitorExtension: DeviceActivityMonitor {
         event.eventID = UUID().uuidString
         event.kind = kind
         event.occurredAtMs = occurredAtMs
+        if kind == .dailyQuotaExceeded {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = .current
+            let date = Date(timeIntervalSince1970: Double(occurredAtMs) / 1000)
+            let parts = calendar.dateComponents([.year, .month, .day], from: date)
+            if let year = parts.year, let month = parts.month, let day = parts.day {
+                event.quotaDay = String(format: "%04d-%02d-%02d", year, month, day)
+            }
+        }
         event.detail = detail
         var request = Quizgate_GateEventReportRequest()
         request.events = [event]

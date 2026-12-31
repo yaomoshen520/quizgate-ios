@@ -79,7 +79,14 @@ final class ShieldConfigurationExtension: ShieldConfigurationDataSource {
         var parts = ["锁定中"]
         if blocked > 0 { parts.append("今天已挡住 \(blocked) 次 👍") }
         if done > 0 { parts.append("已答对 \(done) 题") }
-        parts.append("再答对 \(remaining) 道就能接着玩")
+        let daily = state.map { DailyQuota.status($0, nowMs: $0.nowMs()) }
+        if daily == .stopped {
+            parts = ["今日娱乐时间已用完，明天再来吧。"]
+        } else if daily == .mayExchange {
+            parts = ["完成答题可兑换 15 分钟娱乐时间"]
+        } else {
+            parts.append("再答对 \(remaining) 道就能接着玩")
+        }
         return ShieldConfiguration(
             // 背景改成「模糊 + 半透明黑纱」两层：苹果对这两个参数的定义是叠加而不是二选一——
             // backgroundBlurStyle 是"给盾牌背景加的模糊档"，而 backgroundColor 原文是
@@ -105,7 +112,7 @@ final class ShieldConfigurationExtension: ShieldConfigurationDataSource {
             // 而两枚竞品的包里也都没有 shield-action-service 扩展（它们能一步回到 App 的那条腿
             // 是灵动岛/锁屏的 Live Activity，不是这颗按钮）。
             // 文案按他的决定保持短促的祈使句，不用「关闭并去学习闸门」那种长句。
-            primaryButtonLabel: ShieldConfiguration.Label(text: "去答题", color: .white),
+            primaryButtonLabel: ShieldConfiguration.Label(text: daily == .stopped ? "知道了" : "去答题", color: .white),
             primaryButtonBackgroundColor: UIColor(
                 red: 0x4C / 255.0, green: 0x6E / 255.0, blue: 0xF5 / 255.0, alpha: 1
             ),

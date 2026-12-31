@@ -18,9 +18,13 @@ public struct RuleState: Codable, Equatable, Sendable {
     public var warningSeconds: Int?
     public var hideSettings: Bool?
     public var quizQuestionCount: Int?
+    // 旧快照没有这两项，首次心跳应重新获取完整策略。
+    public var dailyPolicy: Int?
+    public var dailyExchangeTimes: Int?
 
     public init(thresholdMinutes: Int, dailyLimitMinutes: Int, graceMinutes: Int,
-                enabled: Bool, version: Int64, warningSeconds: Int? = nil, quizQuestionCount: Int? = nil, hideSettings: Bool? = nil) {
+                enabled: Bool, version: Int64, warningSeconds: Int? = nil, quizQuestionCount: Int? = nil,
+                hideSettings: Bool? = nil, dailyPolicy: Int? = nil, dailyExchangeTimes: Int? = nil) {
         self.thresholdMinutes = thresholdMinutes
         self.dailyLimitMinutes = dailyLimitMinutes
         self.graceMinutes = graceMinutes
@@ -29,6 +33,8 @@ public struct RuleState: Codable, Equatable, Sendable {
         self.warningSeconds = warningSeconds
         self.hideSettings = hideSettings
         self.quizQuestionCount = quizQuestionCount
+        self.dailyPolicy = dailyPolicy
+        self.dailyExchangeTimes = dailyExchangeTimes
     }
 }
 
@@ -156,10 +162,15 @@ public struct SharedState: Codable, Equatable, Sendable {
     /// 一旦写成非可选，升级后第一次 load 就是 .corrupt，而 corrupt 分支
     /// 永远不会重写状态——那台设备会卡在旧状态上直到重装，等于把闸门自己砖了。
     public var monitoringActivity: String?
-    /// 当日总时长用完的那一天（UTC 日序号，和事件去重键同一个粒度）。
+    /// 只有本轮和每日活动都回读成功，才记录已安装的规则版本。
+    public var monitoringRuleVersion: Int64?
+    /// 当日总时长用完的那一天，和系统监控使用同一个本地日界。
     /// 由 quizgate.day 的阈值事件写入，**答对不清它**——否则日限额就变成
     /// 「每答一题送一轮」而不是「今天到此为止」。
     public var dailyLimitReachedOnDay: Int64?
+    public var dailyReachedLevel: Int?
+    public var dailyExchangesUsed: Int?
+    public var dailyExchangeDay: Int64?
     /// 本轮监控的开始时刻（服务器基准）。和 monitoringActivity 成对写。
     /// 它的存在只为一件事：前台时判断「这一轮大概还在不在区间里」，
     /// 而且判断依据是时间而不是系统的活动列表——列表读不准时，
@@ -326,7 +337,11 @@ public enum StateStore {
     @discardableResult
     public static func save(_ state: SharedState, to defaults: UserDefaults) -> Bool {
         do {
-            let data = try JSONEncoder().encode(state)
+            var snapshot = state
+            if case .ok(let stored) = load(from: defaults) {
+                DailyQuota.merge(stored, into: &snapshot, nowMs: state.nowMs())
+            }
+            let data = try JSONEncoder().encode(snapshot)
             defaults.set(data, forKey: SharedState.storageKey)
             return true
         } catch {

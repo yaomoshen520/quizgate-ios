@@ -96,7 +96,8 @@ struct QuizView: View {
                     Image(systemName: "lock.fill")
                         .font(.system(size: Theme.Text.caption))
                         .foregroundStyle(Theme.Palette.brand600)
-                    Text("锁定中 · 答对 \(max(1, model.roundTotal - model.completedQuestions)) 题就放行")
+                    Text(model.dailyStatus == .stopped ? "今日娱乐时间已用完" :
+                         "锁定中 · 答对 \(max(1, model.roundTotal - model.completedQuestions)) 题就放行")
                         .font(.system(size: Theme.Text.label))
                         .foregroundStyle(Theme.Palette.brand700)
                     Spacer(minLength: Theme.Space.s2)
@@ -212,10 +213,10 @@ struct QuizView: View {
             Image(systemName: "checkmark.seal.fill")
                 .font(.system(size: Theme.Text.successIcon))
                 .foregroundStyle(Theme.Palette.ok)
-            Text(Theme.Copy.quizSuccessTitle)
+            Text(model.decision.wantsShield ? "答对了" : Theme.Copy.quizSuccessTitle)
                 .font(.system(size: Theme.Text.hero, weight: .bold))
                 .foregroundStyle(Theme.Palette.ink)
-            Text("这一轮重新开始计时，去玩吧")
+            Text(model.decision.wantsShield ? "今天的娱乐时间已用完。" : "这一轮重新开始计时，去玩吧")
                 .font(.system(size: Theme.Text.body))
                 .foregroundStyle(Theme.Palette.inkSoft)
             // 答题养成：答对那一刻的即时反馈，和安卓答对页同一口径。离线本地判分没有成就，这一块不显示。

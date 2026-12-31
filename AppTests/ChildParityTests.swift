@@ -14,12 +14,16 @@ private final class FixtureProtocol: URLProtocol {
         if path == "next-question" {
             var reply = Quizgate_NextQuestionReply()
             reply.question.questionID = UUID().uuidString
+            reply.question.askID = "server-issued-42"
             reply.question.stem = "6 × 7 等于多少？"
             reply.question.options = ["42", "36", "48"]
             reply.rule.quizQuestionCount = 3
             reply.rule.thresholdMinutes = 30
             data = try! reply.serializedData()
         } else if path == "answer" {
+            if let body = request.httpBody {
+                XCTAssertEqual(try? Quizgate_AnswerRequest(serializedData: body).askID, "server-issued-42")
+            }
             var reply = Quizgate_AnswerReply()
             reply.correct = true
             reply.pointsEarned = 3
@@ -52,6 +56,29 @@ private final class FixtureProtocol: URLProtocol {
         await stream.dispatch(eventType: "rule-change", data: #"{"version":"3"}"#)
         XCTAssertEqual(traces, ["cmd-9007199254740993"])
         XCTAssertEqual(refreshes, 1)
+    }
+
+    func testFamilySequenceSurvivesRejectionPendingAndOldServers() {
+        var item = Quizgate_Contract()
+        item.id = "contract"
+        item.state = "ACTIVE"
+        item.targetCount = 2
+        let board = FamilyBoard()
+        board.contracts = [FamilyBoard.item(item)]
+        XCTAssertNil(board.nextSeq(contractId: item.id))
+        // 第一张已驳回，第二张待审。第三张仍可提交。
+        item.nextSeq = 3
+        item.pendingCount = 1
+        board.contracts = [FamilyBoard.item(item)]
+        XCTAssertEqual(board.nextSeq(contractId: item.id), 3)
+        item.pendingCount = 2
+        XCTAssertFalse(FamilyBoard.item(item).canShoot)
+        item.pendingCount = 1
+        item.doneCount = 1
+        XCTAssertFalse(FamilyBoard.item(item).canShoot)
+        item.state = "EXPIRED"
+        item.pendingCount = 0
+        XCTAssertFalse(FamilyBoard.item(item).canShoot)
     }
 
     func testThreeCorrectAnswersBeforeRelease() async {

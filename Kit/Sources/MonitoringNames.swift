@@ -17,8 +17,16 @@ public enum MonitoringNames {
     /// 答对题目不应该把它清零，所以它必须是横跨一整天的那一个活动，名字固定。
     public static let dayActivity = "quizgate.day"
 
-    /// 当日总时长只用这一个事件，阈值就是 dailyLimitMinutes。
+    /// 兼容旧版本已注册的原上限事件。
     public static let dayLimitEvent = "limit"
+
+    public static func dailyEvent(level: Int) -> String {
+        level == 0 ? dayLimitEvent : "limit-plus-\(level)"
+    }
+
+    public static func dailyLevel(event: String) -> Int? {
+        (0...2).first { dailyEvent(level: $0) == event }
+    }
 
     /// 一轮一个名字。startedAtMs 用服务器基准时刻（SharedState.nowMs()），
     /// 只当唯一键用，不参与任何判定，所以孩子改系统时钟也不会撞名。
