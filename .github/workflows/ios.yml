@@ -22,7 +22,7 @@ jobs:
     # 代价讲明白：推 main 那轮少一道单测网，打包 job 自己仍做 Release 全量编译 + 签名断言，
     # 编不过/签错都出不了包，坏包不会顶掉旧资产。测试等 main 之外的分支补。
     if: github.ref != 'refs/heads/main'
-    runs-on: macos-15
+    runs-on: ${{ github.ref == 'refs/heads/codex/ios-architecture-check' && 'macos-26' || 'macos-15' }}
     timeout-minutes: 40
 
     steps:
@@ -152,13 +152,18 @@ jobs:
       - name: Check unsigned device Release and bundled endpoints
         if: github.ref == 'refs/heads/codex/ios-architecture-check'
         run: |
-          xcodebuild -version
-          xcrun --sdk iphoneos --show-sdk-version
+          echo "::notice::$(xcodebuild -version | head -1), iOS SDK $(xcrun --sdk iphoneos --show-sdk-version)"
+          set -o pipefail
           xcodebuild -project QuizGate.xcodeproj -scheme QuizGate \
             -configuration Release -destination 'generic/platform=iOS' \
             -derivedDataPath dd -clonedSourcePackagesDirPath SourcePackages \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            -quiet build
+            -quiet build 2>&1 | tee release.log || {
+              grep -m8 'error:' release.log | while IFS= read -r line; do
+                echo "::error title=Release::${line:0:350}"
+              done
+              exit 1
+            }
           python3 tools/network-plists.py verify dd/Build/Products/Release-iphoneos/QuizGate.app
 
       - name: Pick an available simulator
@@ -209,6 +214,9 @@ jobs:
             while IFS= read -r l; do annotate "$l"; done < test-errors.txt
           fi
           echo "TEST EXIT=$status"
+          if [ "$status" = "0" ]; then
+            grep -E 'Executed [0-9]+ tests?, with' test.log | tail -1 | sed 's/^/::notice::/'
+          fi
           exit "$status"
 
       - name: Export simulator screenshots
