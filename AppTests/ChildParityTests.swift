@@ -22,7 +22,7 @@ private final class FixtureProtocol: URLProtocol {
             data = try! reply.serializedData()
         } else if path == "answer" {
             if let body = request.httpBody {
-                XCTAssertEqual(try? Quizgate_AnswerRequest(serializedData: body).askID, "server-issued-42")
+                XCTAssertEqual(try? Quizgate_AnswerRequest(serializedBytes: body).askID, "server-issued-42")
             }
             var reply = Quizgate_AnswerReply()
             reply.correct = true

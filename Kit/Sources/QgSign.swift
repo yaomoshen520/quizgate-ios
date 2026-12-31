@@ -46,7 +46,7 @@ public enum QgSign {
     }
 
     /// 固定种子 → 钥匙。生产路径不用它（生产用 `KeyPair()`），只有对表测试需要：
-    /// 表里 `sign.private_seed` 那一格就是靠它把 iOS 也钉到同一个签名上。
+    /// 用表里的 `sign.private_seed` 恢复相同公钥，做跨端签名互验。
     static func keyPair(seed: Data) -> KeyPair? {
         guard seed.count == 32 else { return nil }
         return KeyPair(pkcs8: pkcs8PrivatePrefix + seed)

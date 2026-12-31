@@ -18,7 +18,7 @@ public enum HardeningWriter {
 
     /// 四格开关。全默认关：**防卸载会把我们自己这枚 App 也一起锁住**，
     /// 侧载测试机上那意味着连卸载重装的退路都没了，所以绝不默认打开。
-    public struct Options: Codable, Equatable {
+    public struct Options: Codable, Equatable, Sendable {
         public var denyAppRemoval: Bool
         public var denyAppInstallation: Bool
         public var requireAutomaticDateAndTime: Bool

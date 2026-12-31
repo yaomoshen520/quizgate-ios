@@ -255,7 +255,7 @@ struct ShootView: View {
         }
         .interactiveDismissDisabled(board.busy)
         .task { preview = try? await camera.start() }
-        .onDisappear { Task { await camera.stop() } }
+        .onDisappear { camera.stop() }
     }
 
     @State private var preview: UIView?

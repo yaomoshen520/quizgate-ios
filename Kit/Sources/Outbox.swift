@@ -82,7 +82,7 @@ public enum OutboxStore {
     /// 等设备绑定之后这笔账追不回来；判严只会多留一会儿，不会丢数据。
     public static func acknowledged(events: Int, replyData: Data) -> Bool {
         guard events > 0 else { return false }
-        guard let reply = try? Quizgate_GateEventReportReply(serializedData: replyData) else { return false }
+        guard let reply = try? Quizgate_GateEventReportReply(serializedBytes: replyData) else { return false }
         return Int(reply.accepted) + Int(reply.duplicated) >= events
     }
 }

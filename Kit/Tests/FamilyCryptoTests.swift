@@ -1,5 +1,6 @@
 import XCTest
 import CryptoKit
+import Sodium
 @testable import QuizGateKit
 
 /// 拿跨端黄金值表逐格验 iOS 这一份实现。
@@ -214,7 +215,7 @@ final class FamilyCryptoTests: XCTestCase {
                                              ct: ct ?? Data()))
     }
 
-    func test提交摘要与签名对表() {
+    func test提交摘要与签名对表() throws {
         let blob = build(goldenPlain(2 * QgphCodec.chunkBytes), chunkCount: 2)
         let message = QgphCodec.checkinMessage(
             contractId: row("sign.contract_id"), seq: Int(row("sign.seq")) ?? 0,
@@ -223,22 +224,30 @@ final class FamilyCryptoTests: XCTestCase {
             capturedAtMs: Int64(row("sign.captured_at")) ?? 0, deviceId: row("sign.device_id"))
         XCTAssertEqual(row("sign.sigMsg_sha256"), QgCrypto.hex(QgCrypto.sha256([message])))
 
-        // 整条 ed25519 逐字节对表：这把钥匙由表里那个固定种子导入，走的正是安卓侧同一串 PKCS#8 前缀。
+        // 固定种子、公钥和消息摘要必须与其他端完全一致。
         guard let pair = QgSign.keyPair(seed: data("sign.private_seed")) else {
             return XCTFail("固定种子导不进 ed25519 私钥——iOS 与安卓拿到的就不是同一把钥匙")
         }
         XCTAssertEqual(32, pair.publicRaw.count)
         XCTAssertEqual(row("sign.pubkey"), QgCrypto.hex(pair.publicRaw))
-        let sig = pair.signature(for: message)
-        XCTAssertEqual(row("sign.ed25519_sig"), QgCrypto.hex(sig ?? Data()))
-        XCTAssertTrue(QgSign.verify(publicRaw: pair.publicRaw, message: message, signature: sig ?? Data()))
+        // CryptoKit 不承诺每次输出相同字节。双向验证：iOS 验固定签名，
+        // 家长端同款 libsodium 用向量公钥验 iOS 实际输出。
+        let reference = data("sign.ed25519_sig")
+        XCTAssertTrue(QgSign.verify(publicRaw: pair.publicRaw, message: message, signature: reference))
+        let sig = try XCTUnwrap(pair.signature(for: message))
+        XCTAssertEqual(sig.count, QgSign.signatureBytes)
+        XCTAssertTrue(QgSign.verify(publicRaw: pair.publicRaw, message: message, signature: sig))
+        let verifier = Sodium().sign
+        let publicKey = Array(data("sign.pubkey"))
+        XCTAssertTrue(verifier.verify(message: Array(message), publicKey: publicKey, signature: Array(sig)))
         // 反例：换一版密文（摘要动一个 bit），验签必须废——这是"服务端换图家长能发现"的全部依据
         let swapped = QgphCodec.checkinMessage(
             contractId: row("sign.contract_id"), seq: Int(row("sign.seq")) ?? 0,
             cipherSha256Hex: QgCrypto.hex(QgCrypto.sha256([Data("换过的一张".utf8)])),
             thumbCipherSha256Hex: row("sign.thumb_cipher_sha256"),
             capturedAtMs: Int64(row("sign.captured_at")) ?? 0, deviceId: row("sign.device_id"))
-        XCTAssertFalse(QgSign.verify(publicRaw: pair.publicRaw, message: swapped, signature: sig ?? Data()))
+        XCTAssertFalse(QgSign.verify(publicRaw: pair.publicRaw, message: swapped, signature: sig))
+        XCTAssertFalse(verifier.verify(message: Array(swapped), publicKey: publicKey, signature: Array(sig)))
     }
 
     /// 新加的期望值必须真能报红：把一处格式写错，本文件应当立刻有测试失败。

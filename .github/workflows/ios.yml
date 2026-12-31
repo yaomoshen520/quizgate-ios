@@ -208,14 +208,14 @@ jobs:
             }
             # 口径和上面那条 grep 保持一致（外加 XCTAssert / Test Case 两型），
             # 窄了就会出现「测试红了但一行诊断都没报」。
-            grep -E "error:|XCTAssert|Test Case .*failed|Test Suite .*failed|Executed [0-9]+ test|not currently loaded" test.log \
+            grep -E "error:|Test Case .*failed|Test Suite .*failed|not currently loaded" test.log \
               | sed -E 's#^.*quizgate-ios/##; s#^[0-9-]{10}T[0-9:.]+Z ##' \
               | sort -u | tail -10 > test-errors.txt
             while IFS= read -r l; do annotate "$l"; done < test-errors.txt
           fi
           echo "TEST EXIT=$status"
           if [ "$status" = "0" ]; then
-            grep -E 'Executed [0-9]+ tests?, with' test.log | tail -1 | sed 's/^/::notice::/'
+            grep -A1 -E "Test Suite '.*\.xctest' passed" test.log | sed -n 's/.*Executed /::notice::Executed /p'
           fi
           exit "$status"
 

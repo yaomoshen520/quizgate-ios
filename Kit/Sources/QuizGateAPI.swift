@@ -210,7 +210,7 @@ public final class QuizGateAPI {
                                         path: String, reply: Reply.Type) throws -> Reply {
         let bytes = try checked(data: data, response: response, path: path)
         do {
-            return try reply.init(serializedData: bytes)
+            return try reply.init(serializedBytes: bytes)
         } catch {
             throw ReportUnavailable(message: "\(path) 应答不是合法 protobuf：\(error.localizedDescription)")
         }
